@@ -1,0 +1,112 @@
+name: Upstream
+
+# Follows crmne/zapfast's stable releases. When a new tag appears, it opens a
+# pull request that merges the tag into main and builds a debug-signed APK
+# from it, so a broken Android build shows up before a release is signed.
+# Publishing stays manual: no keystore and no secrets are used here.
+on:
+  schedule:
+    # A daily check, off the hour so it is not queued behind everyone else.
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: upstream
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge the newest upstream release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.merge.outputs.tag }}
+      branch: ${{ steps.merge.outputs.branch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Open a pull request for a new tag
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/crmne/zapfast/releases/latest --jq .tag_name)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          git fetch --no-tags https://github.com/crmne/zapfast.git "refs/tags/$tag:refs/tags/$tag"
+          if git merge-base --is-ancestor "$tag^{commit}" origin/main; then
+              echo "main already contains $tag"
+              exit 0
+          fi
+          branch="upstream/$tag"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$branch"
+          if ! git merge --no-edit -m "Merge upstream $tag" "$tag"; then
+              echo "::error::$tag does not merge cleanly. Resolve it by hand and merge the tag into main."
+              exit 1
+          fi
+          git push origin "$branch"
+          if [ -z "$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')" ]; then
+              gh pr create --base main --head "$branch" \
+                  --title "Update to upstream $tag" \
+                  --body "Merges upstream [$tag](https://github.com/crmne/zapfast/releases/tag/$tag) into main.
+
+          This branch's workflow run builds a debug-signed APK, linked at $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID, so an Android break shows up before anything is released.
+
+          Merge with a merge commit, not a squash, so the next upstream release shares this history."
+          fi
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build the debug-signed APK
+    needs: merge
+    if: needs.merge.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.merge.outputs.branch }}
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --locked
+
+      # build.sh falls back to this keystore when no release key is present.
+      # Runners start without one.
+      - name: Create the debug keystore
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore \
+              -storepass android -keypass android -alias androiddebugkey \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+
+      - name: Build the APK
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
+          export CC_aarch64-linux-android="$bin/aarch64-linux-android26-clang"
+          export CXX_aarch64-linux-android="$bin/aarch64-linux-android26-clang++"
+          export AR_aarch64-linux-android="$bin/llvm-ar"
+          ./android/build.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zapfast-debug-signed-${{ needs.merge.outputs.tag }}
+          path: target/release/apk/zapfast-android.apk
+          if-no-files-found: error
