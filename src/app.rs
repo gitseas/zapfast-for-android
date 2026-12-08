@@ -8772,9 +8772,7 @@ impl App {
                     preview.show_album_item(path, item.id.clone(), item.card);
                 }
             }
-            Action::OpenFile(path) => self.open_in_another_app(path, |path| {
-                open::that_detached(path).map_err(|error| error.to_string())
-            }),
+            Action::OpenFile(path) => self.open_in_another_app(path, crate::opener::open_file),
             Action::OpenLog(path) => self.backend.send(Command::OpenLog(path)),
             Action::ExportChat {
                 chat,

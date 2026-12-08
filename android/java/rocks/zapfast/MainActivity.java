@@ -1,14 +1,18 @@
 package rocks.zapfast;
 
+import android.Manifest;
 import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Bundle;
 import android.provider.MediaStore;
 import android.provider.OpenableColumns;
+import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -36,11 +40,25 @@ public class MainActivity extends NativeActivity {
     /** The request code the camera answers with. */
     private static final int TAKE_CODE = 4382;
 
+    /** The request code the microphone permission answers with. */
+    private static final int RECORD_CODE = 4383;
+
     /** Where the camera app writes the photo it is taking, if it can. */
     private static Uri captureTarget;
 
     /** Called once the chosen files are copied, on a worker thread. */
     public static native void onPicked(String[] paths);
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        // A voice message needs the microphone, which Android grants at
+        // runtime. Without it AudioFlinger refuses every recording.
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, RECORD_CODE);
+        }
+    }
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -92,6 +110,33 @@ public class MainActivity extends NativeActivity {
             }
             deliver(new ArrayList<>());
         }
+    }
+
+    /** Opens a file the app has already downloaded, in the app for its type. */
+    public void openFile(String path) {
+        final File file = new File(path);
+        if (!file.isFile()) {
+            runOnUiThread(() -> Toast.makeText(
+                this, "The file is no longer here", Toast.LENGTH_LONG).show());
+            return;
+        }
+        final Uri uri = ZapFastFiles.uriFor(file);
+        runOnUiThread(() -> {
+            try {
+                String type = getContentResolver().getType(uri);
+                Intent intent = new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(
+                        uri,
+                        type != null ? type : "application/octet-stream"
+                    )
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(intent);
+            } catch (Exception error) {
+                // Not every file type has an app on the phone.
+                Toast.makeText(
+                    this, "No app can open this file", Toast.LENGTH_LONG).show();
+            }
+        });
     }
 
     /** The documents a picker answer names. */

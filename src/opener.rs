@@ -71,6 +71,18 @@ fn explorer_command(path: &Path) -> std::process::Command {
     command
 }
 
+/// Hands a file to the app that opens it, without waiting for that app.
+pub fn open_file(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::open_file(path)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        open::that_detached(path).map_err(|error| error.to_string())
+    }
+}
+
 /// Opens `path` in its default application or, failing that, shows it in its
 /// folder. Blocks for up to a few seconds per attempt, so call it off the
 /// interface thread. The error names the file, so the reader can go there,

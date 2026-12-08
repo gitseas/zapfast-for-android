@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The session store, settings and archive are private. Never copy them to
+     Google Drive or another device; the Keystore key that unlocks the archive
+     does not travel with them. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="."/>
+        <exclude domain="device_root" path="."/>
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="."/>
+        <exclude domain="device_root" path="."/>
+    </device-transfer>
+</data-extraction-rules>

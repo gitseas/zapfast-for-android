@@ -85,6 +85,32 @@ mod activity {
         wait().into_iter().next()
     }
 
+    /// Opens a downloaded file in the app that handles its type.
+    pub fn open_file(path: &std::path::Path) -> Result<(), String> {
+        use jni::objects::{JObject, JValue};
+
+        let (vm, activity) = APP.get().copied().ok_or("the activity is not running")?;
+        let vm = unsafe { jni::JavaVM::from_raw((vm as *mut jni::sys::JavaVM).cast()) }
+            .map_err(|error| error.to_string())?;
+        // The caller may be the window's own thread, which never detaches.
+        let mut env = vm
+            .attach_current_thread_permanently()
+            .map_err(|error| error.to_string())?;
+        // SAFETY: the pointer came from the live activity given to the entry.
+        let activity = unsafe { JObject::from_raw(activity as jni::sys::jobject) };
+        let path = env
+            .new_string(path.to_string_lossy())
+            .map_err(|error| error.to_string())?;
+        env.call_method(
+            &activity,
+            "openFile",
+            "(Ljava/lang/String;)V",
+            &[JValue::Object(path.as_ref())],
+        )
+        .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
     /// Waits for the Java side to hand over the copied files.
     fn wait() -> Vec<PathBuf> {
         let slot = PICKED.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -184,4 +210,4 @@ mod activity {
 }
 
 #[cfg(target_os = "android")]
-pub use activity::{pick_documents, set_app, take_photo};
+pub use activity::{open_file, pick_documents, set_app, take_photo};

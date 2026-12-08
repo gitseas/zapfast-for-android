@@ -38,8 +38,44 @@ export CARGO_APK_RELEASE_KEYSTORE="$key"
 export CARGO_APK_RELEASE_KEYSTORE_PASSWORD="$password"
 (cd "$here" && cargo apk build --release --lib)
 
+# cargo-apk cannot declare an application provider, and opening a received
+# file needs one: the file lives in the app's private folder, which the app
+# chosen to open it may read only through a content URI. Add it to the
+# manifest cargo-apk wrote, then package the APK again around it. The app also
+# keeps the WhatsApp session store, its settings and its archive, none of
+# which may leave the device through Android's backup or transfer.
+manifest="$here/../target/release/apk/AndroidManifest.xml"
+python3 - "$manifest" <<'PY'
+import sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+provider = (
+    '<provider android:name="rocks.zapfast.ZapFastFiles" '
+    'android:authorities="rocks.zapfast.files" '
+    'android:exported="false" '
+    'android:grantUriPermissions="true"/>'
+)
+# A later cargo-apk could start enabling backup; never let it.
+text = text.replace('android:allowBackup="true"', 'android:allowBackup="false"')
+for attribute in (
+    'android:allowBackup="false"',
+    'android:fullBackupContent="false"',
+    'android:dataExtractionRules="@xml/backup_rules"',
+):
+    if attribute.split("=")[0] not in text:
+        text = text.replace("<application ", f"<application {attribute} ", 1)
+if "rocks.zapfast.ZapFastFiles" not in text:
+    text = text.replace("</application>", provider + "</application>")
+open(path, "w", encoding="utf-8").write(text)
+PY
+
+"$build_tools/aapt" package -f -F "$work/base.apk" \
+    -M "$manifest" -I "$platform/android.jar" -S "$here/res"
+(cd "$here/../target/release/apk" && find lib -type f -name '*.so' -print0 |
+    xargs -0 "$build_tools/aapt" add "$work/base.apk")
+
 apk="$here/../target/release/apk/zapfast-android.apk"
-cp "$apk" "$work/unsigned.apk"
+cp "$work/base.apk" "$work/unsigned.apk"
 (cd "$work" && python3 -c '
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "a", zipfile.ZIP_STORED) as apk:
