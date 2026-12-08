@@ -38,14 +38,16 @@ jobs:
       - name: Build the APK
         run: |
           set -euo pipefail
+          target=aarch64-linux-android
           bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
-          export CC_aarch64-linux-android="$bin/aarch64-linux-android26-clang"
-          export CXX_aarch64-linux-android="$bin/aarch64-linux-android26-clang++"
-          export AR_aarch64-linux-android="$bin/llvm-ar"
-          export NM_aarch64-linux-android="$bin/llvm-nm"
-          export RANLIB_aarch64-linux-android="$bin/llvm-ranlib"
-          ./android/build.sh
+          env \
+              "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/${target}26-clang" \
+              "CC_$target=$bin/${target}26-clang" \
+              "CXX_$target=$bin/${target}26-clang++" \
+              "AR_$target=$bin/llvm-ar" \
+              "NM_$target=$bin/llvm-nm" \
+              "RANLIB_$target=$bin/llvm-ranlib" \
+              ./android/build.sh
 
       - uses: actions/upload-artifact@v7
         with:
