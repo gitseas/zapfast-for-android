@@ -77,8 +77,9 @@ jobs:
           ref: ${{ needs.merge.outputs.branch }}
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
+
+      - name: Add the Android target
+        run: rustup target add aarch64-linux-android
 
       - uses: Swatinem/rust-cache@v2
 
