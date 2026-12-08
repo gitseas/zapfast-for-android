@@ -494,6 +494,10 @@ pub enum Command {
         chat: ChatId,
         documents: bool,
     },
+    /// Opens the system camera, and stages its photo when it answers.
+    TakePhoto {
+        chat: ChatId,
+    },
     /// Sends files with the caption on the first.
     SendFiles {
         chat: ChatId,

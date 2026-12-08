@@ -454,6 +454,21 @@ fn client(url: &reqwest::Url) -> Option<reqwest::Client> {
     } else {
         false
     };
+    // Android ships no Java half for reqwest's platform verifier, so the
+    // same Mozilla roots it would use are given to rustls directly.
+    #[cfg(target_os = "android")]
+    {
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::ring::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .expect("ring supports the default protocol versions")
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+        builder = builder.use_preconfigured_tls(tls);
+    }
     if !proxied {
         builder = builder.dns_resolver(Arc::new(GuardedResolver));
     }

@@ -30,56 +30,61 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .frame(frame)
         .backdrop_color(palette.shadow)
         .show(ctx, |ui| {
-            ui.set_width(match dialog {
-                Dialog::Shortcuts => shortcuts_width(ui.ctx().content_rect().width()),
-                Dialog::About => 380.0,
-                Dialog::ConfirmUnlink => 380.0,
-                Dialog::ConfirmRemoveAccount(_) => 380.0,
-                Dialog::ConfirmClearMediaCache(_) => 380.0,
-                Dialog::ConfirmLeaveGroup(_) => 380.0,
-                Dialog::PairWithPhone => 380.0,
-                Dialog::NewContact => 380.0,
-                Dialog::NewChat | Dialog::AddGroupMembers(_) if app.new_group.is_some() => {
-                    420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+            ui.set_width(
+                match dialog {
+                    Dialog::Shortcuts => shortcuts_width(ui.ctx().content_rect().width()),
+                    Dialog::About => 380.0,
+                    Dialog::ConfirmUnlink => 380.0,
+                    Dialog::ConfirmRemoveAccount(_) => 380.0,
+                    Dialog::ConfirmClearMediaCache(_) => 380.0,
+                    Dialog::ConfirmLeaveGroup(_) => 380.0,
+                    Dialog::PairWithPhone => 380.0,
+                    Dialog::NewContact => 380.0,
+                    Dialog::NewChat | Dialog::AddGroupMembers(_) if app.new_group.is_some() => {
+                        420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                    }
+                    Dialog::NewChat => 420.0,
+                    Dialog::UnlockLockedChats | Dialog::ConfirmLockChat(_) => 380.0,
+                    Dialog::ConfirmDeleteChat(_) | Dialog::JoinGroup | Dialog::ConfirmStartOver => {
+                        380.0
+                    }
+                    Dialog::ConfirmClearChat(_) => 380.0,
+                    Dialog::ExportChat { .. } => {
+                        380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
+                    }
+                    Dialog::ConfirmBlock { .. } => 380.0,
+                    Dialog::BlockedContacts => {
+                        420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
+                    }
+                    Dialog::ConfirmDeleteMessage { .. } | Dialog::ConfirmDeleteSelection { .. } => {
+                        380.0
+                    }
+                    Dialog::ConfirmRemoveStickerPack { .. } => 380.0,
+                    Dialog::StickerPack => 420.0,
+                    Dialog::StickerMaker => 400.0,
+                    Dialog::Forward { .. } => {
+                        let width = ui.ctx().content_rect().width();
+                        (width * 0.6)
+                            .clamp(420.0, 760.0)
+                            .min((width - 48.0).max(1.0))
+                    }
+                    Dialog::CreatePoll(_) => 420.0,
+                    Dialog::SendLocation(_) => 420.0,
+                    Dialog::PollResults { .. }
+                    | Dialog::InteractiveList { .. }
+                    | Dialog::MessageInfo { .. } => {
+                        420.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
+                    }
+                    Dialog::Labels => 460.0,
+                    Dialog::AddGroupMembers(_) => 420.0,
+                    Dialog::ConfirmResetInviteLink(_)
+                    | Dialog::ConfirmRemoveMember { .. }
+                    | Dialog::ConfirmJoinCallLink { .. } => 380.0,
                 }
-                Dialog::NewChat => 420.0,
-                Dialog::UnlockLockedChats | Dialog::ConfirmLockChat(_) => 380.0,
-                Dialog::ConfirmDeleteChat(_) | Dialog::JoinGroup | Dialog::ConfirmStartOver => {
-                    380.0
-                }
-                Dialog::ConfirmClearChat(_) => 380.0,
-                Dialog::ExportChat { .. } => {
-                    380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
-                }
-                Dialog::ConfirmBlock { .. } => 380.0,
-                Dialog::BlockedContacts => {
-                    420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
-                }
-                Dialog::ConfirmDeleteMessage { .. } | Dialog::ConfirmDeleteSelection { .. } => {
-                    380.0
-                }
-                Dialog::ConfirmRemoveStickerPack { .. } => 380.0,
-                Dialog::StickerPack => 420.0,
-                Dialog::StickerMaker => 400.0,
-                Dialog::Forward { .. } => {
-                    let width = ui.ctx().content_rect().width();
-                    (width * 0.6)
-                        .clamp(420.0, 760.0)
-                        .min((width - 48.0).max(1.0))
-                }
-                Dialog::CreatePoll(_) => 420.0,
-                Dialog::SendLocation(_) => 420.0,
-                Dialog::PollResults { .. }
-                | Dialog::InteractiveList { .. }
-                | Dialog::MessageInfo { .. } => {
-                    420.0_f32.min((ui.ctx().content_rect().width() - 64.0).max(180.0))
-                }
-                Dialog::Labels => 460.0,
-                Dialog::AddGroupMembers(_) => 420.0,
-                Dialog::ConfirmResetInviteLink(_)
-                | Dialog::ConfirmRemoveMember { .. }
-                | Dialog::ConfirmJoinCallLink { .. } => 380.0,
-            });
+                // No dialog may be wider than the window it is drawn in: the
+                // widths above are the desktop's, and a phone is narrower.
+                .min((ui.ctx().content_rect().width() - 32.0).max(180.0)),
+            );
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
                 Dialog::CreatePoll(chat) => super::polls::create(app, ui, &chat),

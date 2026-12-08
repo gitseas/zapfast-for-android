@@ -2857,7 +2857,9 @@ impl App {
 
     /// Initializes a newly created window.
     pub fn attach(&mut self, ctx: &egui::Context) {
-        // Texture handles belong to the window's egui context. Keep the
+        // Backend events ask this window for a frame. The desktop shell does
+        // this when it hands the app to a window; Android has no shell.
+        self.waker.attach(ctx); // Texture handles belong to the window's egui context. Keep the
         // underlying pictures and recreate handles for the new window.
         self.call_local_texture = None;
         self.call_remote_texture = None;
@@ -6964,7 +6966,11 @@ impl App {
         }
         self.scroll_to_bottom = true;
         self.at_bottom = true;
-        self.focus_composer = true;
+        // A phone's keyboard opens when the field is tapped, not on every chat
+        // the reader opens.
+        if !cfg!(target_os = "android") {
+            self.focus_composer = true;
+        }
         self.ensure_loaded(&id);
         // Read again on every open: a pin that expired while the chat was
         // closed leaves the line under the header.
@@ -6995,6 +7001,11 @@ impl App {
     /// Returns keyboard focus to the open conversation when no search or
     /// overlay is active.
     fn refocus_composer(&mut self, ctx: &egui::Context) {
+        // A phone's keyboard opens when the field is tapped, not when a chat
+        // opens or a dialog closes over it.
+        if cfg!(target_os = "android") {
+            return;
+        }
         let search_focused = ctx.memory(|memory| memory.has_focus(egui::Id::unique("chat-search")));
         if self.chat_view()
             && self.dialog.is_none()
@@ -7621,7 +7632,9 @@ impl App {
         self.toasts.retain(|toast| {
             toast.kind == ToastKind::Error || toast.created.elapsed() < INFO_TOAST_LIFETIME
         });
-        if self.settings.check_for_updates
+        // Android releases update from a store; the updater cannot run here.
+        if !cfg!(target_os = "android")
+            && self.settings.check_for_updates
             && !self.backend.is_offline()
             && self
                 .last_update_check
@@ -9211,6 +9224,17 @@ impl App {
                 }
             }
             Action::OpenCamera => {
+                // Android has no camera of its own to open: its camera app
+                // takes the photo and the backend stages the file it returns.
+                #[cfg(target_os = "android")]
+                if let Some(chat) = self.open_chat.clone() {
+                    self.composer_tools_open = false;
+                    self.picker = None;
+                    self.backend.send(Command::TakePhoto { chat });
+                } else {
+                    self.toast_error("Open a chat first");
+                }
+                #[cfg(not(target_os = "android"))]
                 if self.open_chat.is_none() {
                     self.toast_error("Open a chat first");
                 } else if self.camera.is_none() {
@@ -10269,7 +10293,11 @@ impl App {
             Action::SearchSettings(text) => self.settings_search = text,
             Action::FocusComposer => {
                 self.focus_search = false;
-                self.focus_composer = true;
+                // Tapping a phone's message list puts the keyboard away; it
+                // comes back when the field itself is tapped.
+                if !cfg!(target_os = "android") {
+                    self.focus_composer = true;
+                }
             }
             Action::ScrollToBottom => {
                 self.scroll_to_bottom = true;
@@ -10856,6 +10884,11 @@ impl App {
                     ));
                 } else {
                     self.backend.send(Command::PairWithPhone(digits));
+                    // The code is drawn on the login page, so the dialog that
+                    // asked for the number must get out of its way.
+                    if self.dialog == Some(Dialog::PairWithPhone) {
+                        self.dialog = None;
+                    }
                 }
             }
             Action::Unlink => {
@@ -13359,26 +13392,49 @@ fn clipboard_contents(
 
 /// The clipboard's text, if it holds any.
 fn clipboard_text() -> Option<String> {
-    arboard::Clipboard::new().ok()?.get_text().ok()
+    #[cfg(not(target_os = "android"))]
+    {
+        arboard::Clipboard::new().ok()?.get_text().ok()
+    }
+    // The system clipboard is reached through Android's own API, which the
+    // port does not wire up yet.
+    #[cfg(target_os = "android")]
+    {
+        None
+    }
 }
 
 /// Files copied to the clipboard by a file manager.
 fn clipboard_files() -> Result<Vec<PathBuf>, String> {
-    let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
-    clipboard
-        .get()
-        .file_list()
-        .map_err(|error| error.to_string())
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+        clipboard
+            .get()
+            .file_list()
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(target_os = "android")]
+    {
+        Err("the clipboard is not available".to_owned())
+    }
 }
 
 /// Clipboard image as width, height, and straight-alpha RGBA.
 fn clipboard_image() -> Result<(usize, usize, Vec<u8>), String> {
-    let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
-    let image = clipboard.get_image().map_err(|error| error.to_string())?;
-    if image.width == 0 || image.height == 0 {
-        return Err("the picture is empty".to_owned());
+    #[cfg(not(target_os = "android"))]
+    {
+        let mut clipboard = arboard::Clipboard::new().map_err(|error| error.to_string())?;
+        let image = clipboard.get_image().map_err(|error| error.to_string())?;
+        if image.width == 0 || image.height == 0 {
+            return Err("the picture is empty".to_owned());
+        }
+        Ok((image.width, image.height, image.bytes.into_owned()))
     }
-    Ok((image.width, image.height, image.bytes.into_owned()))
+    #[cfg(target_os = "android")]
+    {
+        Err("the clipboard is not available".to_owned())
+    }
 }
 
 /// Writes decoded straight-alpha RGBA image bytes to the system clipboard.
@@ -13387,23 +13443,31 @@ fn clipboard_image() -> Result<(usize, usize, Vec<u8>), String> {
 /// dropping arboard's last handle leaves the image only to a clipboard
 /// manager, if there is one.
 fn write_clipboard_image(image: &crate::model::DecodedImage) -> Result<(), String> {
-    thread_local! {
-        static CLIPBOARD: std::cell::RefCell<Option<arboard::Clipboard>> =
-            const { std::cell::RefCell::new(None) };
+    #[cfg(not(target_os = "android"))]
+    {
+        thread_local! {
+            static CLIPBOARD: std::cell::RefCell<Option<arboard::Clipboard>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        CLIPBOARD.with_borrow_mut(|slot| {
+            let clipboard = match slot {
+                Some(clipboard) => clipboard,
+                None => slot.insert(arboard::Clipboard::new().map_err(|error| error.to_string())?),
+            };
+            clipboard
+                .set_image(arboard::ImageData {
+                    width: image.width,
+                    height: image.height,
+                    bytes: std::borrow::Cow::Borrowed(&image.bytes),
+                })
+                .map_err(|error| error.to_string())
+        })
     }
-    CLIPBOARD.with_borrow_mut(|slot| {
-        let clipboard = match slot {
-            Some(clipboard) => clipboard,
-            None => slot.insert(arboard::Clipboard::new().map_err(|error| error.to_string())?),
-        };
-        clipboard
-            .set_image(arboard::ImageData {
-                width: image.width,
-                height: image.height,
-                bytes: std::borrow::Cow::Borrowed(&image.bytes),
-            })
-            .map_err(|error| error.to_string())
-    })
+    #[cfg(target_os = "android")]
+    {
+        let _ = image;
+        Err("the clipboard is not available".to_owned())
+    }
 }
 
 impl Delivery {
@@ -23166,6 +23230,27 @@ mod tests {
             app.apply(send, &ctx);
             assert!(app.scroll_chats_to_top, "{name} scrolls the list up");
         }
+    }
+
+    #[test]
+    fn a_requested_pairing_code_is_not_hidden_by_the_phone_dialog() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(root.path()), Settings::default());
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        app.dialog = Some(Dialog::PairWithPhone);
+        app.pair_phone = "15551234567".into();
+        app.apply(
+            Action::PairWithPhone(app.pair_phone.clone()),
+            &egui::Context::default(),
+        );
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::PairWithPhone(digits)) if digits == "15551234567")
+        );
+        assert_eq!(
+            app.dialog, None,
+            "the code is on the login page, not under the dialog"
+        );
     }
 
     #[test]

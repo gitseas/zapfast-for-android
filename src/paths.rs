@@ -20,6 +20,12 @@ pub struct AppDirs {
 
 impl AppDirs {
     pub fn discover() -> Self {
+        // Android gives an app one private folder per install; everything lives
+        // under it. The entry hands it over before this runs.
+        #[cfg(target_os = "android")]
+        if let Some(root) = crate::android::data_dir() {
+            return Self::under(&root);
+        }
         match Self::of("zapfast") {
             Some(dirs) => dirs,
             None => {

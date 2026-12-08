@@ -1,0 +1,242 @@
+package rocks.zapfast;
+
+import android.app.NativeActivity;
+import android.content.ClipData;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.net.Uri;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+
+/**
+ * ZapFast's activity. It is the same NativeActivity the native library runs
+ * in, with one addition: the system's document picker and camera answer here,
+ * and what they return is copied into the app's cache for the Rust side.
+ */
+public class MainActivity extends NativeActivity {
+    static {
+        // NativeActivity opens the library for itself, unregistered with this
+        // class, so ART would never bind the native methods declared below.
+        // Loading it here as well puts the same library in the class's list.
+        System.loadLibrary("zapfast_android");
+    }
+
+    /** The request code the Rust side launches the document picker with. */
+    public static final int PICK_CODE = 4381;
+
+    /** The request code the camera answers with. */
+    private static final int TAKE_CODE = 4382;
+
+    /** Where the camera app writes the photo it is taking, if it can. */
+    private static Uri captureTarget;
+
+    /** Called once the chosen files are copied, on a worker thread. */
+    public static native void onPicked(String[] paths);
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_CODE) {
+            deliver(picked(resultCode, data));
+        } else if (requestCode == TAKE_CODE) {
+            deliver(taken(resultCode, data));
+        }
+    }
+
+    /** Opens the system camera, asking it to write a full-size photo. */
+    public void takePhoto() {
+        Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        captureTarget = null;
+        try {
+            ContentValues values = new ContentValues();
+            values.put(
+                MediaStore.Images.Media.DISPLAY_NAME,
+                "zapfast-" + System.currentTimeMillis() + ".jpg"
+            );
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            captureTarget = getContentResolver().insert(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                values
+            );
+        } catch (Exception error) {
+            captureTarget = null;
+        }
+        if (captureTarget != null) {
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, captureTarget);
+            intent.addFlags(
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_READ_URI_PERMISSION
+            );
+        }
+        try {
+            startActivityForResult(intent, TAKE_CODE);
+        } catch (Exception error) {
+            if (captureTarget != null) {
+                try {
+                    // A camera that never opened leaves no empty gallery entry.
+                    //noinspection ResultOfMethodCallIgnored
+                    getContentResolver().delete(captureTarget, null, null);
+                } catch (Exception ignored) {
+                    // The wait must be answered either way.
+                }
+                captureTarget = null;
+            }
+            deliver(new ArrayList<>());
+        }
+    }
+
+    /** The documents a picker answer names. */
+    private ArrayList<Uri> picked(int resultCode, Intent data) {
+        ArrayList<Uri> uris = new ArrayList<>();
+        if (resultCode != RESULT_OK || data == null) return uris;
+        ClipData clip = data.getClipData();
+        if (clip != null) {
+            for (int i = 0; i < clip.getItemCount(); i++) {
+                Uri uri = clip.getItemAt(i).getUri();
+                if (uri != null) uris.add(uri);
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        return uris;
+    }
+
+    /** The photo the camera wrote, copied out of MediaStore before it is dropped. */
+    private ArrayList<Uri> taken(int resultCode, Intent data) {
+        ArrayList<Uri> uris = new ArrayList<>();
+        Uri target = captureTarget;
+        if (resultCode != RESULT_OK) {
+            if (target != null) {
+                try {
+                    //noinspection ResultOfMethodCallIgnored
+                    getContentResolver().delete(target, null, null);
+                } catch (Exception error) {
+                    // The wait must be answered either way.
+                }
+                captureTarget = null;
+            }
+            return uris;
+        }
+        if (target != null) {
+            uris.add(target);
+        } else if (data != null && data.getExtras() != null) {
+            // A camera that ignored EXTRA_OUTPUT hands back a small preview.
+            Bitmap preview = (Bitmap) data.getExtras().get("data");
+            if (preview != null) {
+                uris.add(save(preview));
+            }
+        }
+        return uris;
+    }
+
+    /**
+     * Copies the answers into the cache and hands their paths to Rust, off
+     * the main thread, since a large file must not block the window.
+     */
+    private void deliver(ArrayList<Uri> uris) {
+        new Thread(() -> {
+            String[] paths = new String[uris.size()];
+            int written = 0;
+            try {
+                for (Uri uri : uris) {
+                    String path = copy(uri);
+                    if (path != null) {
+                        paths[written++] = path;
+                        if (captureTarget != null && captureTarget.equals(uri)) {
+                            // The camera's copy is in the cache now; the
+                            // gallery entry would only be a second, identical
+                            // photo nobody took here. A failed copy keeps it:
+                            // that one is the only copy of the photo there is.
+                            try {
+                                //noinspection ResultOfMethodCallIgnored
+                                getContentResolver().delete(uri, null, null);
+                            } catch (Exception error) {
+                                // A kept gallery entry is better than a lost photo.
+                            }
+                            captureTarget = null;
+                        }
+                    }
+                }
+            } finally {
+                if (written != paths.length) {
+                    String[] kept = new String[written];
+                    System.arraycopy(paths, 0, kept, 0, written);
+                    paths = kept;
+                }
+                onPicked(paths);
+            }
+        }).start();
+    }
+
+    /** Copies one answered document into the cache and returns its path. */
+    private String copy(Uri uri) {
+        try {
+            boolean file = "file".equals(uri.getScheme());
+            String name = "picked";
+            if (file) {
+                name = new File(uri.getPath()).getName();
+            } else {
+                Cursor cursor = null;
+                try {
+                    cursor = getContentResolver().query(uri, null, null, null, null);
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                        if (index >= 0) {
+                            String shown = cursor.getString(index);
+                            if (shown != null && !shown.isEmpty()) name = shown;
+                        }
+                    }
+                } catch (Exception error) {
+                    // Some providers refuse a query; the stream can still open.
+                } finally {
+                    if (cursor != null) cursor.close();
+                }
+            }
+            InputStream in = file
+                ? new FileInputStream(uri.getPath())
+                : getContentResolver().openInputStream(uri);
+            if (in == null) return null;
+            File target = cacheFile(name);
+            try (InputStream source = in; OutputStream out = new FileOutputStream(target)) {
+                byte[] buffer = new byte[64 * 1024];
+                int read;
+                while ((read = source.read(buffer)) > 0) {
+                    out.write(buffer, 0, read);
+                }
+            }
+            return target.getAbsolutePath();
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
+    /** Writes a camera preview into the cache and returns its path. */
+    private Uri save(Bitmap bitmap) {
+        try {
+            File target = cacheFile("zapfast-" + System.nanoTime() + ".jpg");
+            try (OutputStream out = new FileOutputStream(target)) {
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out);
+            }
+            return Uri.fromFile(target);
+        } catch (Exception error) {
+            return null;
+        }
+    }
+
+    /** A fresh file in the cache, keeping the document's name and extension. */
+    private File cacheFile(String name) {
+        File dir = new File(getCacheDir(), "picked");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return new File(dir, System.nanoTime() + "-" + name.replace('/', '_'));
+    }
+}

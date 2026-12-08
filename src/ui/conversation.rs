@@ -2225,7 +2225,11 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                 app.actions.push(Action::SendRecording);
                 app.focus_composer = true;
             }
-            if app.settings.show_shortcut_hints && review_send.is_none() {
+            // The shortcut hints name keys a phone does not have.
+            if app.settings.show_shortcut_hints
+                && review_send.is_none()
+                && !cfg!(target_os = "android")
+            {
                 let hint_text = if enter_sends {
                     crate::i18n::gettext(app.locale, "Enter sends · Shift+Enter for a new line · *bold* _italic_ ~strike~ · Ctrl+V pastes a picture")
                 } else {
@@ -3227,6 +3231,13 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         let picture = app.avatar(&sender);
         avatars.insert(sender, picture);
     }
+    // A finger on the list outranks every request to follow the newest
+    // message. The two together snap the offset back on alternating frames,
+    // which is the shake; the drag would never get away from the end.
+    if cfg!(target_os = "android") && ui.input(|input| input.pointer.primary_down()) {
+        app.scroll_to_bottom = false;
+        app.scroll_to_bottom_forced = false;
+    }
     let names_or = |id: &str, hint: Option<&str>| app.display_name_or(id, hint);
     let mention_names = |id: &str| app.mention_name(id);
     let keyboard_navigation = std::cell::Cell::new(false);
@@ -3523,6 +3534,9 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         })
         .flatten();
     let scroll = egui::ScrollArea::vertical();
+    // A phone never shows a scroll bar over the messages.
+    #[cfg(target_os = "android")]
+    let scroll = scroll.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
     // Rows above the view that changed height last pass moved it here.
     let scroll = match super::widgets::take_scroll_offset(ui.ctx(), scroll_id) {
         Some(kept) => scroll.vertical_scroll_offset(kept.y),
@@ -3536,7 +3550,14 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
     let output = scroll
         .id_salt(("messages", &chat.id))
         .auto_shrink([false, false])
-        .stick_to_bottom(view.reaction.is_none() && !(text_selection.is_some() && drag_frame))
+        // A phone scrolls by hand: egui's stick-to-end would snap the list
+        // back while a drag moves away from it. Opening a chat, sending, and
+        // arriving messages pin the end themselves.
+        .stick_to_bottom(
+            !cfg!(target_os = "android")
+                && view.reaction.is_none()
+                && !(text_selection.is_some() && drag_frame),
+        )
         .scroll_source(if view.reaction.is_some() {
             egui::scroll_area::ScrollSource::NONE
         } else {
@@ -3970,7 +3991,14 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
                                         .filter(|controls| selectable && controls.is_positive());
                                     let pick_id = bubble_id(&chat.id, &message.id).with("pick");
                                     let sense = if selectable {
-                                        Sense::click_and_drag()
+                                        // A phone keeps the drag for scrolling:
+                                        // tapping adds a message, swiping moves the
+                                        // list. A mouse sweeps a range instead.
+                                        if cfg!(target_os = "android") {
+                                            Sense::click()
+                                        } else {
+                                            Sense::click_and_drag()
+                                        }
                                     } else {
                                         Sense::hover()
                                     };
@@ -4529,6 +4557,10 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
         && !lay_out_all
         && !scroll_to_bottom
         && !at_bottom
+        // On a phone the compensation itself is the shake: a re-run pass
+        // pushes the offset around while the finger is on the list. The
+        // rows keep their place loosely; opening and sending pin the end.
+        && !cfg!(target_os = "android")
         && key_scroll.is_none_or(|scroll| scroll.kind != Scroll::Top)
     {
         let max_offset = (output.content_size.y - output.inner_rect.height()).max(0.0);
@@ -5218,7 +5250,13 @@ fn bubble(
     let previous = ui.ctx().data(|data| data.get_temp::<Rect>(id.with("rect")));
     if let Some(rect) = previous {
         let strip = Rect::from_x_y_ranges(ui.max_rect().x_range(), rect.y_range());
-        let strip = ui.interact(strip, id.with("row"), Sense::click_and_drag());
+        // On Android a drag is a scroll, not a selection sweep.
+        let sense = if cfg!(target_os = "android") {
+            Sense::click()
+        } else {
+            Sense::click_and_drag()
+        };
+        let strip = ui.interact(strip, id.with("row"), sense);
         if strip.clicked() {
             actions.push(Action::FocusComposer);
         }
@@ -5229,6 +5267,11 @@ fn bubble(
             });
         }
         reply_on_double_click(&strip, message, actions);
+        // A phone's long press picks the message, and its bar offers the
+        // actions a mouse reaches with a right-click.
+        if strip.long_touched() {
+            actions.push(Action::SelectMessage(message.id.clone()));
+        }
     }
     let mut response = None;
     ui.with_layout(
@@ -10423,8 +10466,17 @@ fn rich_body(
     let response = ui.interact(
         selection_rect,
         id.with("body-text"),
-        Sense::CLICK | Sense::DRAG,
+        // A finger drag over a message scrolls the list, as it does in
+        // WhatsApp; selecting text there starts from the message menu.
+        if cfg!(target_os = "android") {
+            Sense::CLICK
+        } else {
+            Sense::CLICK | Sense::DRAG
+        },
     );
+    if response.long_touched() && !view.selecting {
+        actions.push(Action::SelectMessage(message.id.clone()));
+    }
     // The expanded target owns pointer input in the padding. Preserve the
     // bubble gestures that lived there before, while double-clicks on actual
     // text still select a word.

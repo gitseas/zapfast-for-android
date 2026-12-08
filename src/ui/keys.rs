@@ -32,12 +32,20 @@ pub(super) fn take_quit(input: &mut egui::InputState) -> bool {
     quit
 }
 
+/// Escape, and Android's Back gesture, which arrives as the browser's back
+/// key: both close what is open, one level at a time.
+fn back_pressed(input: &mut egui::InputState) -> bool {
+    let escape = input.consume_key(Modifiers::NONE, Key::Escape);
+    let back = input.consume_key(Modifiers::NONE, Key::BrowserBack);
+    escape || back
+}
+
 /// The camera covers the window: Escape closes it, and Enter takes the
 /// photo unless a button has the focus, which Enter presses instead.
 fn camera_keys(app: &mut App, ctx: &egui::Context) {
     let on_button = on_overlay_button(ctx, super::viewfinder::area_id());
     ctx.input_mut(|input| {
-        if input.consume_key(Modifiers::NONE, Key::Escape) {
+        if back_pressed(input) {
             app.actions.push(Action::CloseCamera);
         } else if !on_button && input.consume_key(Modifiers::NONE, Key::Enter) {
             app.actions.push(Action::TakePhoto);
@@ -290,8 +298,7 @@ pub fn handle(app: &mut App, ctx: &egui::Context) {
             }
         });
     }
-    let escape = (!menu_open || app.reaction_target.is_some())
-        && ctx.input_mut(|input| input.consume_key(Modifiers::NONE, Key::Escape));
+    let escape = (!menu_open || app.reaction_target.is_some()) && ctx.input_mut(back_pressed);
     if escape {
         if app.show_update {
             actions.push(Action::CloseUpdate);
@@ -806,7 +813,7 @@ fn take_space_or_enter(input: &mut egui::InputState) -> bool {
 fn preview_keys(app: &mut App, ctx: &egui::Context) {
     let mut actions = Vec::new();
     ctx.input_mut(|input| {
-        if input.consume_key(Modifiers::NONE, Key::Escape) {
+        if back_pressed(input) {
             actions.push(Action::CloseImagePreview);
         }
         let copy_shortcut = input.consume_key(Modifiers::COMMAND, Key::C)
@@ -984,7 +991,7 @@ fn editor_keys(app: &mut App, ctx: &egui::Context) {
     let on_button = on_overlay_button(ctx, super::image_editor::area_id());
     let mut actions = Vec::new();
     ctx.input_mut(|input| {
-        if input.consume_key(Modifiers::NONE, Key::Escape) {
+        if back_pressed(input) {
             actions.push(Action::CancelPictureEdit);
         }
         if !on_button && input.consume_key(Modifiers::NONE, Key::Enter) {
@@ -1080,7 +1087,7 @@ fn video_keys(app: &mut App, ctx: &egui::Context) {
 /// chat shortcut or typing reaches the chat behind it.
 fn sticker_view_keys(app: &mut App, ctx: &egui::Context) {
     let close = ctx.input_mut(|input| {
-        let close = input.consume_key(Modifiers::NONE, Key::Escape);
+        let close = back_pressed(input);
         input
             .events
             .retain(|event| !crate::image_preview::consumes_key(event));
@@ -1497,6 +1504,27 @@ mod tests {
         ctx.memory_mut(|memory| memory.request_focus(list));
         press(app, ctx, key, Modifiers::NONE);
         std::mem::take(&mut app.actions)
+    }
+
+    /// Android's Back gesture arrives as the browser's back key, and leaves
+    /// what is open exactly as Escape does: the dialog first, then the chat.
+    #[test]
+    fn the_back_gesture_closes_what_escape_would() {
+        let (_root, mut app, chat, ctx) = focused_list();
+        app.open_chat = Some(chat);
+        app.dialog = Some(Dialog::Shortcuts);
+        press(&mut app, &ctx, Key::BrowserBack, Modifiers::NONE);
+        assert!(
+            app.actions.contains(&Action::CloseDialog),
+            "back closes the dialog first"
+        );
+        app.actions.clear();
+        app.dialog = None;
+        press(&mut app, &ctx, Key::BrowserBack, Modifiers::NONE);
+        assert!(
+            app.actions.contains(&Action::CloseChat),
+            "then it leaves the chat"
+        );
     }
 
     /// The keys that act on one message (R, E, C, F, Delete) wait while the

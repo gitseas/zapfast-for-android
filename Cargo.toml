@@ -10,6 +10,12 @@ repository = "https://github.com/crmne/zapfast"
 keywords = ["whatsapp", "chat", "egui", "messaging"]
 categories = ["gui"]
 
+[workspace]
+# The Android package builds a cdylib against this crate. Plain cargo still
+# builds only ZapFast itself, so the desktop checks stay desktop.
+members = ["android"]
+default-members = ["."]
+
 [lib]
 name = "zapfast"
 path = "src/lib.rs"
@@ -43,7 +49,7 @@ log = "0.4"
 directories = "6"
 # UI framework. glow avoids the larger wgpu dependency. The clipboard is a
 # feature of its own since 0.37.
-eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
+eframe = { version = "0.38.0", default-features = false, features = ["clipboard", "glow", "default_fonts", "links", "wayland", "x11", "persistence"] }
 # egui 0.37 and later bundle their monochrome emoji faces only behind
 # `monochrome_emoji_fonts`. fastframe-emoji paints the colour picture over
 # their glyphs, which give each emoji its width and stand in while a picture
@@ -127,11 +133,7 @@ unicode-bidi = "0.3.18"
 icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 # Opens downloaded attachments in their default desktop apps.
 open = "5"
-# File picker, clipboard images, and MIME detection for attachments. Clipboard
-# text support is already included through egui-winit, and MIME detection
-# through egui_extras.
-rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
-arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
+# MIME detection for attachments (already included through egui_extras).
 mime_guess2 = "2"
 # Emoji names, groups, and shortcodes for picker search.
 emojis = "0.9"
@@ -240,6 +242,23 @@ fastframe-update = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0"
 # (Apple's Messages balloon, raised surfaces, where capitals centre), and the
 # pacing of decorative animations while a screen reader is attached.
 fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.19.0" }
+
+# AccessKit's screen reader support is desktop only: eframe offers it on
+# Android only through the game-activity backend, which ZapFast does not use.
+[target.'cfg(not(target_os = "android"))'.dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit"] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
+# Clipboard images; egui-winit already carries clipboard text.
+arboard = { version = "3", default-features = false, features = ["image-data", "wayland-data-control"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["android-native-activity"] }
+# The archive key in Android Keystore.
+android-native-keyring-store = "1"
+# Link previews' HTTPS roots: Android has no Java half for the platform verifier.
+webpki-roots = "1"
+# Opening the system document picker from the activity.
+jni = "0.21"
 
 [patch.crates-io]
 # crmne/egui apps-0.38, shared with Spotifast, RekordFlash and TonePush: egui

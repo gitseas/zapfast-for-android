@@ -1281,9 +1281,13 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let row_height = theme::ROW_HEIGHT;
     let total = order.len();
-    let mut scroll_area = egui::ScrollArea::vertical()
+    let scroll_area = egui::ScrollArea::vertical()
         .id_salt("chat-list")
         .auto_shrink([false, false]);
+    #[cfg(target_os = "android")]
+    let scroll_area =
+        scroll_area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+    let mut scroll_area = scroll_area;
     let list_id = ui.make_persistent_id(egui::IdSalt::new("chat-list"));
     if let Some(offset) = widgets::take_scroll_offset(ui.ctx(), list_id) {
         scroll_area = scroll_area.vertical_scroll_offset(offset.y);

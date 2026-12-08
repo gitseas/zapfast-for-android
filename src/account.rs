@@ -227,7 +227,13 @@ impl Account {
         settings: AccountSettings,
         backend: Backend,
     ) -> Self {
-        let open_chat = settings.last_chat.clone();
+        // Android starts at the chat list: swiping the app away is how people
+        // end a session there, and it must not reopen the chat they left.
+        let open_chat = if cfg!(target_os = "android") {
+            None
+        } else {
+            settings.last_chat.clone()
+        };
         let chat_filter = match settings
             .list_filter
             .as_deref()

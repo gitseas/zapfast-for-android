@@ -849,8 +849,47 @@ mod backend {
     }
 }
 
+/// Android cameras are reached through Camera2 from Java, which the port does
+/// not wire up yet: a call has no camera to open.
+#[cfg(target_os = "android")]
+mod backend {
+    use super::{Mode, Pixel};
+
+    /// No camera is listed, so a call opens one it names itself and is told
+    /// there is none.
+    pub fn list() -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    pub struct Camera;
+
+    impl Camera {
+        pub fn open(_id: &str, _budget: (usize, usize), _fps: u32) -> Result<Self, String> {
+            Err("no camera is available".to_owned())
+        }
+
+        pub fn mode(&self) -> Mode {
+            Mode {
+                width: 0,
+                height: 0,
+                fps: 0,
+                pixel: Pixel::I420,
+            }
+        }
+
+        pub fn read<R>(
+            &mut self,
+            _convert: impl FnOnce(Pixel, &[u8], usize, usize, usize) -> R,
+        ) -> Result<R, String> {
+            Err("no camera is available".to_owned())
+        }
+
+        pub fn stop(&mut self) {}
+    }
+}
+
 /// AVFoundation on macOS and Media Foundation on Windows, through nokhwa.
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows))]
 mod backend {
     use super::{Mode, Pixel};
     use nokhwa::utils::{
