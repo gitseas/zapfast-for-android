@@ -4,10 +4,11 @@
 
 <h1 align="center">ZapFast</h1>
 
-<p align="center"><strong>WhatsApp, native and fast.</strong><br>A lightweight WhatsApp app for Linux, macOS, and Windows.</p>
+<p align="center"><strong>WhatsApp, native and fast.</strong><br>A lightweight WhatsApp app for Linux, macOS, Windows, and Android.</p>
 
 <p align="center">
-  <a href="https://zapfast.rocks/download/"><strong>Download</strong></a> ·
+  <a href="https://zapfast.rocks/download/"><strong>Desktop downloads</strong></a> ·
+  <a href="https://github.com/zenXD45/zapfast-for-android/releases/latest"><strong>Android APK</strong></a> ·
   <a href="https://zapfast.rocks/getting-started/">Getting started</a> ·
   <a href="https://zapfast.rocks/using-zapfast/">User guide</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
@@ -15,16 +16,17 @@
 
 <p align="center">
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/Built_with-Rust-00a884" alt="Built with Rust"></a>
-  <a href="https://zapfast.rocks/download/"><img src="https://img.shields.io/badge/Linux_%C2%B7_macOS_%C2%B7_Windows-24292f" alt="Linux, macOS, and Windows"></a>
+  <a href="https://zapfast.rocks/download/"><img src="https://img.shields.io/badge/Linux_%C2%B7_macOS_%C2%B7_Windows_%C2%B7_Android-24292f" alt="Linux, macOS, Windows, and Android"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-00a884" alt="MIT license"></a>
 </p>
 
 ZapFast is a WhatsApp client written in Rust with
 [egui](https://www.egui.rs) and [fastframe](https://fastframe.dev), the
-framework behind a family of native desktop apps. It links to your phone as a
+framework behind a family of native apps. It links to your phone as a
 companion device through
 [whatsapp-rust](https://github.com/oxidezap/whatsapp-rust) and has no browser
-engine. In our Linux test it opens in under a second and uses about 200 MB of
+engine. It runs on Linux, macOS, Windows, and Android. In our Linux test it
+opens in under a second and uses about 200 MB of
 idle RAM, against 1.13 GB for WhatsApp Web.
 [See the measurements](https://zapfast.rocks/benchmarks/).
 
@@ -44,17 +46,33 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 
 </details>
 
-[Features](#your-chats-on-your-desktop) · [Install](#install) · [Link your phone](#link-your-phone) · [Help](#guides-and-help)
+[Features](#your-chats-on-every-device) · [Android](#zapfast-on-android) · [Install](#install) · [Link your phone](#link-your-phone) · [Help](#guides-and-help)
 
-## Your chats, on your desktop
+## ZapFast on Android
+
+<p align="center">
+  <img src="docs/screenshot-android.png" alt="ZapFast on Android showing a sample conversation with a document, voice messages, reactions, and a link preview" width="300">
+</p>
+
+<p align="center"><sub>Sample chats from the built-in demo, not real contacts.</sub></p>
+
+The Android app uses the same interface, protocol client, and
+SQLCipher-encrypted archive as the desktop app. The APK is release-signed for
+arm64 phones running Android 8.0 or newer.
+[Download the latest APK](https://github.com/zenXD45/zapfast-for-android/releases/latest),
+allow installs from this source, open it, then link it as a WhatsApp linked
+device.
+
+## Your chats, on every device
 
 | Feature | What you can do |
 |---|---|
 | **Messages** | Send formatted text, replies, edits, reactions, forwards, pictures, files, stickers, GIFs, polls, and voice messages. |
 | **Media in the chat** | Play voice messages, videos, round video messages, GIFs, and animated stickers in place. |
-| **Your history** | Keep your chats in an encrypted archive on this computer, fetch older messages from your phone as you scroll, and export locally saved chat history as text or a ZIP with downloaded attachments. |
+| **Your history** | Keep your chats in an encrypted archive on this device, fetch older messages from your phone as you scroll, and export locally saved chat history as text or a ZIP with downloaded attachments. |
 | **Several numbers** | Link more than one WhatsApp number and switch between them in one window. |
 | **Desktop controls** | Use keyboard shortcuts, select and copy text across messages, and stay linked in the tray with notifications. |
+| **Android controls** | Swipe to reply, hold to select, scroll both ways, and send photos, files, and voice messages from the system picker. |
 | **Themes** | Choose light, dark, system appearance, or custom colours. On Omarchy, follow your desktop theme. |
 | **Privacy** | Hide locked chats behind a code, or the whole window behind an app lock. Nothing goes to a server of ours. |
 
@@ -65,8 +83,13 @@ https://github.com/user-attachments/assets/2bf86b54-45fc-4add-8de7-c426c3cdad9b
 | **macOS** | `brew install --cask crmne/tap/zapfast`, or [download the Mac app](https://zapfast.rocks/download/#macos). |
 | **Arch Linux** | `yay -S zapfast-bin` |
 | **Windows** | Choose your build on the [Download page](https://zapfast.rocks/download/#windows). |
+| **Android** | [Download the arm64 APK](https://github.com/zenXD45/zapfast-for-android/releases/latest) for Android 8.0 or newer. Allow installs from this source, open the APK, then link it as a linked device. |
 | **Other Linux** | Find Nix, AppImage, and other options on the [Download page](https://zapfast.rocks/download/#linux). |
 | **From source** | Follow [Getting started](https://zapfast.rocks/getting-started/) for dependencies and commands. |
+
+The Android APK is built from `android/` with
+[`android/build.sh`](android/build.sh). Set `ANDROID_HOME` and `JAVA_HOME`,
+then run the script; without a release keystore it signs a debug APK.
 
 ## Link your phone
 
