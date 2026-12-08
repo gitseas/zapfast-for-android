@@ -107,6 +107,8 @@ jobs:
           export CC_aarch64-linux-android="$bin/aarch64-linux-android26-clang"
           export CXX_aarch64-linux-android="$bin/aarch64-linux-android26-clang++"
           export AR_aarch64-linux-android="$bin/llvm-ar"
+          export NM_aarch64-linux-android="$bin/llvm-nm"
+          export RANLIB_aarch64-linux-android="$bin/llvm-ranlib"
           ./android/build.sh
 
       - uses: actions/upload-artifact@v7
