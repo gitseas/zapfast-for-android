@@ -1,0 +1,52 @@
+name: Android build test
+
+# Temporary: verifies the runner toolchain for the Upstream workflow's build
+# job. Delete after the first successful run.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Use Java 21
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
+      - name: Install cargo-apk
+        run: cargo install cargo-apk --locked
+
+      - name: Create the debug keystore
+        run: |
+          mkdir -p ~/.android
+          keytool -genkeypair -keystore ~/.android/debug.keystore \
+              -storepass android -keypass android -alias androiddebugkey \
+              -dname "CN=Android Debug,O=Android,C=US" \
+              -keyalg RSA -keysize 2048 -validity 10000
+
+      - name: Build the APK
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$bin/aarch64-linux-android26-clang"
+          export CC_aarch64-linux-android="$bin/aarch64-linux-android26-clang"
+          export CXX_aarch64-linux-android="$bin/aarch64-linux-android26-clang++"
+          export AR_aarch64-linux-android="$bin/llvm-ar"
+          ./android/build.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zapfast-debug-signed-test
+          path: target/release/apk/zapfast-android.apk
+          if-no-files-found: error

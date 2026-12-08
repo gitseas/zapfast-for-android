@@ -82,6 +82,10 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
+      # ubuntu-latest's default JDK no longer compiles for Java 8.
+      - name: Use Java 21
+        run: echo "JAVA_HOME=$JAVA_HOME_21_X64" >> "$GITHUB_ENV"
+
       - name: Install cargo-apk
         run: cargo install cargo-apk --locked
 
