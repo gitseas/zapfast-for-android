@@ -61,8 +61,30 @@ public class MainActivity extends NativeActivity {
     /** Where the camera app writes the photo it is taking, if it can. */
     private static Uri captureTarget;
 
+    /** Whether an in-app picker, the camera or a permission prompt is in front. */
+    private static boolean busy;
+
     /** Called once the chosen files are copied, on a worker thread. */
     public static native void onPicked(String[] paths);
+
+    /** Whether the app should keep the link alive in the background. */
+    static native boolean background();
+
+    /** The Activity is in front again. */
+    static native void foreground();
+
+    /** The Activity is going away for good. */
+    static native void destroyed();
+
+    /** The Rust side calls this around its own pickers and the camera. */
+    public static void setBusy(boolean value) {
+        busy = value;
+    }
+
+    /** The Rust side calls this when delivery is no longer wanted. */
+    public void stopLinkService() {
+        LinkService.stop(this);
+    }
 
     /** Called when a message notification opens this activity. */
     public static native void onNotificationOpened(
@@ -103,9 +125,42 @@ public class MainActivity extends NativeActivity {
             permissions.add(Manifest.permission.POST_NOTIFICATIONS);
         }
         if (!permissions.isEmpty()) {
+            busy = true;
             requestPermissions(permissions.toArray(new String[0]), RECORD_CODE);
         }
         openNotification(getIntent());
+    }
+
+    @Override
+    protected void onResume() {
+        foreground();
+        LinkService.stop(this);
+        super.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        if (!busy && background()) {
+            try {
+                LinkService.start(this);
+            } catch (Exception error) {
+                // Android 12+ can refuse a foreground service start; the app
+                // still runs while visible.
+            }
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (isChangingConfigurations()) {
+            super.onDestroy();
+            return;
+        }
+        destroyed();
+        super.onDestroy();
+        LinkService.stop(this);
+        android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     @Override

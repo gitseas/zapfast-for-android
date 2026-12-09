@@ -68,6 +68,20 @@ for attribute in (
         text = text.replace("<application ", f"<application {attribute} ", 1)
 if "rocks.zapfast.ZapFastFiles" not in text:
     text = text.replace("</application>", provider + "</application>")
+text = text.replace(
+    'android:configChanges="orientation|keyboardHidden|screenSize"',
+    'android:configChanges="orientation|keyboardHidden|screenSize|uiMode|density|fontScale|locale|layoutDirection|smallestScreenSize|colorMode|screenLayout|keyboard|navigation|touchscreen"',
+)
+service = (
+    '<service android:name="rocks.zapfast.LinkService" '
+    'android:exported="false" '
+    'android:foregroundServiceType="specialUse">'
+    '<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" '
+    'android:value="Keeps the WhatsApp link connected for message notifications"/>'
+    '</service>'
+)
+if "rocks.zapfast.LinkService" not in text:
+    text = text.replace("</application>", service + "</application>")
 open(path, "w", encoding="utf-8").write(text)
 PY
 
