@@ -61,6 +61,24 @@ mod activity {
         let _ = APP.set((vm as usize, activity as usize));
     }
 
+    /// Tells Java that an in-app flow is in front, so pausing for it does not
+    /// start the background service. Attaches on its own: the pickers run on
+    /// worker threads.
+    fn set_busy(vm: usize, busy: bool) {
+        let Ok(vm) = (unsafe { jni::JavaVM::from_raw((vm as *mut jni::sys::JavaVM).cast()) }) else {
+            return;
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return;
+        };
+        let _ = env.call_static_method(
+            "rocks/zapfast/MainActivity",
+            "setBusy",
+            "(Z)V",
+            &[jni::objects::JValue::Bool(busy.into())],
+        );
+    }
+
     /// Opens Android's document picker and waits for what was picked.
     ///
     /// The chosen documents are copied into the app's cache by the Java side,
@@ -72,11 +90,16 @@ mod activity {
             return Vec::new();
         };
         *PICKED.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
-        if let Err(error) = launch_picker(vm, activity, mime, multiple) {
-            log::error!("could not open the document picker: {error}");
-            return Vec::new();
-        }
-        wait()
+        set_busy(vm, true);
+        let path = match launch_picker(vm, activity, mime, multiple) {
+            Ok(()) => wait(),
+            Err(error) => {
+                log::error!("could not open the document picker: {error}");
+                Vec::new()
+            }
+        };
+        set_busy(vm, false);
+        path
     }
 
     /// Opens Android's Photo Picker and waits for the selected media.
@@ -85,6 +108,7 @@ mod activity {
             return Vec::new();
         };
         *PICKED.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
+        set_busy(vm, true);
         let result = (|| -> Result<(), String> {
             use jni::objects::JObject;
             let vm = unsafe { jni::JavaVM::from_raw((vm as *mut jni::sys::JavaVM).cast()) }
@@ -98,17 +122,22 @@ mod activity {
                 .map_err(|error| error.to_string())?;
             Ok(())
         })();
-        if let Err(error) = result {
-            log::error!("could not open the photo picker: {error}");
-            return Vec::new();
-        }
-        wait()
+        let picked = match result {
+            Ok(()) => wait(),
+            Err(error) => {
+                log::error!("could not open the photo picker: {error}");
+                Vec::new()
+            }
+        };
+        set_busy(vm, false);
+        picked
     }
 
     /// Opens the system camera and waits for the photo it took.
     pub fn take_photo() -> Option<PathBuf> {
         let (vm, activity) = APP.get().copied()?;
         *PICKED.lock().unwrap_or_else(|poison| poison.into_inner()) = None;
+        set_busy(vm, true);
         let result = (|| -> Result<(), String> {
             use jni::objects::JObject;
             let vm = unsafe { jni::JavaVM::from_raw((vm as *mut jni::sys::JavaVM).cast()) }
@@ -122,11 +151,15 @@ mod activity {
                 .map_err(|error| error.to_string())?;
             Ok(())
         })();
-        if let Err(error) = result {
-            log::error!("could not open the camera: {error}");
-            return None;
-        }
-        wait().into_iter().next()
+        let taken = match result {
+            Ok(()) => wait().into_iter().next(),
+            Err(error) => {
+                log::error!("could not open the camera: {error}");
+                None
+            }
+        };
+        set_busy(vm, false);
+        taken
     }
 
     /// Stops the foreground service Android runs for background delivery.
