@@ -5,8 +5,6 @@
 //! Android keeps the app's files, then runs the same [`zapfast::app::App`]
 //! that the desktop shell wraps in a window of its own.
 
-use eframe::egui;
-
 // The ticker only exists on Android; tests exercise its scheduling on the host.
 #[cfg(any(target_os = "android", test))]
 mod background;
@@ -111,6 +109,7 @@ fn near(one: (i32, i32, i32, i32), other: (i32, i32, i32, i32)) -> bool {
 }
 
 /// The system bars as padding in points. Negative edges are treated as none.
+#[cfg(any(target_os = "android", test))]
 fn safe_area(edges: (i32, i32, i32, i32), pixels_per_point: f32) -> egui::SafeAreaInsets {
     if pixels_per_point <= 0.0 {
         return egui::SafeAreaInsets::default();
@@ -267,12 +266,7 @@ fn swipe_reply(
 /// The message whose row holds `y`, from the rect each bubble recorded
 /// in the last frame.
 #[cfg(target_os = "android")]
-fn message_at(
-    app: &zapfast::app::App,
-    chat: &str,
-    y: f32,
-    ctx: &egui::Context,
-) -> Option<String> {
+fn message_at(app: &zapfast::app::App, chat: &str, y: f32, ctx: &egui::Context) -> Option<String> {
     let conversation = app.conversations.get(chat)?;
     ctx.data(|data| {
         conversation
