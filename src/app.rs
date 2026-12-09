@@ -2641,6 +2641,15 @@ impl App {
         }
     }
 
+    /// Queues a notification clicked before Android's first window existed.
+    #[cfg(target_os = "android")]
+    pub fn queue_notification_open(&self, target: crate::notify::NotificationTarget) {
+        self.notification_opens
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .push(target.into());
+    }
+
     /// Opens the messages announced by clicked notifications, creating a
     /// window when needed. The click carries the message, so the reader lands
     /// on what the notification showed, not on the end of the chat, and the
@@ -8858,8 +8867,20 @@ impl App {
                 self.join_call_link(token, video);
             }
             Action::CopyText(text) => {
-                ctx.copy_text(text);
-                self.toast(crate::i18n::gettext(self.locale, "Copied"));
+                #[cfg(target_os = "android")]
+                let copied = crate::android::copy_text(&text);
+                #[cfg(not(target_os = "android"))]
+                let copied: Result<(), String> = Ok(());
+                if let Err(error) = copied {
+                    log::warn!("could not write the system clipboard: {error}");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "Could not copy to the clipboard",
+                    ));
+                } else {
+                    ctx.copy_text(text);
+                    self.toast(crate::i18n::gettext(self.locale, "Copied"));
+                }
             }
             Action::CopyImage(path) => {
                 self.backend.send(Command::PrepareClipboardImage(path));
@@ -13394,11 +13415,10 @@ fn clipboard_text() -> Option<String> {
     {
         arboard::Clipboard::new().ok()?.get_text().ok()
     }
-    // The system clipboard is reached through Android's own API, which the
-    // port does not wire up yet.
+    // The system clipboard is reached through Android's ClipboardManager.
     #[cfg(target_os = "android")]
     {
-        None
+        crate::android::clipboard_text()
     }
 }
 

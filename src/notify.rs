@@ -387,6 +387,7 @@ const ALERT: &[u8] = include_bytes!("../assets/sounds/alert.wav");
 /// macOS a sound the notification plays is silenced along with the banner by
 /// Do Not Disturb, Focus, and the app's notification settings, so Pidgin's
 /// sounds go with it when the application bundle carries them.
+#[cfg(not(target_os = "android"))]
 fn sound_file(sound: &NotificationSound) -> Option<&'static str> {
     match sound {
         NotificationSound::Receive => Some("zapfast-receive.wav"),
@@ -396,9 +397,17 @@ fn sound_file(sound: &NotificationSound) -> Option<&'static str> {
 }
 
 fn played_by_notification(sound: &NotificationSound) -> bool {
-    sound_file(sound).is_some_and(fastframe_notifications::bundled_sound_exists)
+    #[cfg(target_os = "android")]
+    {
+        matches!(sound, NotificationSound::System | NotificationSound::None)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        sound_file(sound).is_some_and(fastframe_notifications::bundled_sound_exists)
+    }
 }
 
+#[cfg(not(target_os = "android"))]
 fn native_sound(sound: &NotificationSound) -> fastframe_notifications::Sound {
     use fastframe_notifications::Sound;
     if *sound == NotificationSound::System {
@@ -500,6 +509,7 @@ pub fn lines(
 }
 
 /// The bundle identifier packaging/macos gives the app.
+#[cfg(not(target_os = "android"))]
 const MACOS_BUNDLE_ID: &str = "me.paolino.fastsapp";
 
 /// The identity notifications are sent under. macOS refuses a client whose
@@ -507,6 +517,7 @@ const MACOS_BUNDLE_ID: &str = "me.paolino.fastsapp";
 /// mismatch leaves the app out of Notification Center: no banners, no sound,
 /// and no Dock badge. Elsewhere it is the app id the desktop entry and the
 /// Windows shortcuts use.
+#[cfg(not(target_os = "android"))]
 fn notification_app_id() -> &'static str {
     if cfg!(target_os = "macos") {
         MACOS_BUNDLE_ID
@@ -515,8 +526,81 @@ fn notification_app_id() -> &'static str {
     }
 }
 
+/// Android owns native presentation; this thread keeps the same account-scoped
+/// cancellation and click routing as the desktop adapters.
+#[cfg(target_os = "android")]
+#[expect(clippy::too_many_arguments)]
+fn deliver(
+    locale: crate::i18n::Locale,
+    title: &str,
+    body: &str,
+    picture: Option<&std::path::Path>,
+    sound: &NotificationSound,
+    target: NotificationTarget,
+    opened: Arc<Mutex<Vec<Click>>>,
+    wake: impl Fn() + Send + 'static,
+    mut cancelled: tokio::sync::oneshot::Receiver<Stop>,
+    failed: impl FnOnce(),
+) {
+    let _ = locale;
+    let Some(may_wait) = before_showing(&mut cancelled) else {
+        return;
+    };
+    let (id, mut clicked) = crate::android::register_notification(&target, opened, wake);
+    match crate::android::show_notification(
+        id,
+        &target,
+        title,
+        body,
+        picture,
+        *sound == NotificationSound::System,
+    ) {
+        Ok(true) => {}
+        Ok(false) => {
+            crate::android::release_notification(id);
+            failed();
+            return;
+        }
+        Err(error) => {
+            log::debug!("native Android notification unavailable: {error}");
+            crate::android::release_notification(id);
+            failed();
+            return;
+        }
+    }
+    if !may_wait {
+        crate::android::release_notification(id);
+        return;
+    }
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(_) => {
+            crate::android::cancel_notification(id);
+            failed();
+            return;
+        }
+    };
+    runtime.block_on(async {
+        tokio::select! {
+            biased;
+            stop = &mut cancelled => {
+                if stop == Ok(Stop::Release) {
+                    crate::android::release_notification(id);
+                } else {
+                    crate::android::cancel_notification(id);
+                }
+            }
+            _ = clicked.recv() => {}
+        }
+    });
+}
+
 /// Fastframe owns the platform adapters and one bounded native worker. This
 /// thread only keeps ZapFast's account-scoped cancellation and click routing.
+#[cfg(not(target_os = "android"))]
 #[expect(clippy::too_many_arguments)]
 fn deliver(
     locale: crate::i18n::Locale,

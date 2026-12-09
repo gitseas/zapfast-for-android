@@ -10,7 +10,9 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 : "${JAVA_HOME:?set JAVA_HOME to a JDK}"
-build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+# Ignore legacy, non-versioned SDK directories: version sorting would put a
+# name such as android-9 after 34.0.0 and package with its obsolete aapt.
+build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' | sort -V | tail -1)
 platform=$(find "$ANDROID_HOME/platforms" -mindepth 1 -maxdepth 1 -type d -name 'android-*' | sort -V | tail -1)
 work="$here/../target/android-java"
 rm -rf "$work"
