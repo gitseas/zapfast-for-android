@@ -194,7 +194,7 @@ name or description, in the interface language or in English.
 
 **Notifications**
 
-- **Desktop notifications**: for chats you are not looking at. Muted chats stay
+- **Desktop notifications** (**Notifications** on Android): for chats you are not looking at. Muted chats stay
   quiet. The bell beside each number in the account switcher turns the same
   setting off and on for that number without switching to it.
 - **Show message content in notifications**: on by default. When off, every

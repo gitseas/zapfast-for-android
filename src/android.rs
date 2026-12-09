@@ -207,7 +207,14 @@ mod activity {
         opened: Arc<Mutex<Vec<crate::notify::Click>>>,
         wake: impl Fn() + Send + 'static,
     ) -> (i32, tokio::sync::mpsc::UnboundedReceiver<()>) {
-        let id = NEXT_NOTIFICATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // Include the clock so a process restart does not reuse an old
+        // notification's PendingIntent request code and replace its target.
+        let sequence = NEXT_NOTIFICATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u32;
+        let epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u32;
+        let id = (epoch.wrapping_add(sequence) & 0x7fff_ffff).max(1) as i32;
         let (clicked, receiver) = tokio::sync::mpsc::unbounded_channel();
         deliveries()
             .lock()
