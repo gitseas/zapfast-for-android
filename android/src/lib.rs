@@ -14,7 +14,7 @@ mod background;
 /// The long-lived app, drawn by eframe for as long as the activity lives.
 #[cfg(target_os = "android")]
 struct Window {
-    app: zapfast::app::App,
+    app: std::sync::Arc<std::sync::Mutex<zapfast::app::App>>,
     /// Android's own handle, kept to ask it where the system bars are.
     display: winit::platform::android::activity::AndroidApp,
     /// The system bars and keyboard in physical pixels, as last measured.
@@ -150,7 +150,8 @@ impl eframe::App for Window {
     }
 
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        zapfast::backdrop::clear_color(self.app.palette.window).to_normalized_gamma_f32()
+        let app = self.app.lock().unwrap_or_else(|p| p.into_inner());
+        zapfast::backdrop::clear_color(app.palette.window).to_normalized_gamma_f32()
     }
 
     /// No egui state outlives the process: the settings carry the zoom.
@@ -163,17 +164,18 @@ impl eframe::App for Window {
         // stays there, as on WhatsApp, instead of leaving it under the keys.
         let height = ctx.content_rect().height();
         let shrinking = self.last_height.is_some_and(|last| height + 1.0 < last);
-        if shrinking && !self.shrinking && self.app.at_bottom {
-            self.app.scroll_to_bottom = true;
+        let mut app = self.app.lock().unwrap_or_else(|p| p.into_inner());
+        if shrinking && !self.shrinking && app.at_bottom {
+            app.scroll_to_bottom = true;
         }
         self.shrinking = shrinking;
         self.last_height = Some(height);
-        self.swipe_reply(ctx);
+        swipe_reply(&mut self.swipe_from, &mut app, ctx);
         for target in zapfast::android::take_notification_opens() {
-            self.app.queue_notification_open(target);
+            app.queue_notification_open(target);
         }
-        self.app.background_frame(ctx);
-        self.app.window_logic(ctx);
+        app.background_frame(ctx);
+        app.window_logic(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -189,10 +191,11 @@ impl eframe::App for Window {
         rect.max.x -= insets.0.right;
         rect.max.y -= insets.0.bottom;
         let mut root = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-        self.app.frame_ui(&mut root);
+        let mut app = self.app.lock().unwrap_or_else(|p| p.into_inner());
+        app.frame_ui(&mut root);
         // A phone opens a chat with the keyboard down; it comes back when the
         // field is tapped. Dropping focus hides it, and nothing else did.
-        let chat = self.app.open_chat.clone();
+        let chat = app.open_chat.clone();
         if chat != self.shown_chat {
             self.shown_chat = chat;
             ui.ctx().memory_mut(|memory| {
@@ -200,8 +203,7 @@ impl eframe::App for Window {
             });
         }
         // A window is here, so anything the backend waited to hand over can go.
-        let startups: Vec<_> = self
-            .app
+        let startups: Vec<_> = app
             .accounts
             .iter_mut()
             .filter_map(|account| account.backend.take_startup())
@@ -212,68 +214,76 @@ impl eframe::App for Window {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.app.save_state();
+        self.app
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .save_state();
     }
 }
 
+/// A sideways swipe across a message replies to it, as in WhatsApp. The
+/// list keeps the vertical drags; only a clearly horizontal one counts,
+/// and this never claims the pointer, so scrolling never fights it.
 #[cfg(target_os = "android")]
-impl Window {
-    /// A sideways swipe across a message replies to it, as in WhatsApp. The
-    /// list keeps the vertical drags; only a clearly horizontal one counts,
-    /// and this never claims the pointer, so scrolling never fights it.
-    fn swipe_reply(&mut self, ctx: &egui::Context) {
-        let (pressed, released, pos) = ctx.input(|input| {
-            (
-                input.pointer.primary_pressed(),
-                input.pointer.primary_released(),
-                input.pointer.interact_pos(),
-            )
-        });
-        if pressed {
-            self.swipe_from = pos;
-            return;
-        }
-        if !released {
-            return;
-        }
-        let (Some(from), Some(to)) = (self.swipe_from.take(), pos) else {
-            return;
-        };
-        let (dx, dy) = ((to.x - from.x).abs(), (to.y - from.y).abs());
-        if dx < 56.0 || dx <= dy * 1.5 {
-            return;
-        }
-        if self.app.dialog.is_some()
-            || self.app.selection.is_some()
-            || self.app.image_preview.is_some()
-        {
-            return;
-        }
-        let Some(chat) = self.app.open_chat.clone() else {
-            return;
-        };
-        if let Some(id) = self.message_at(&chat, from.y, ctx) {
-            self.app.actions.push(zapfast::model::Action::Reply(id));
-        }
+fn swipe_reply(
+    swipe_from: &mut Option<egui::Pos2>,
+    app: &mut zapfast::app::App,
+    ctx: &egui::Context,
+) {
+    let (pressed, released, pos) = ctx.input(|input| {
+        (
+            input.pointer.primary_pressed(),
+            input.pointer.primary_released(),
+            input.pointer.interact_pos(),
+        )
+    });
+    if pressed {
+        *swipe_from = pos;
+        return;
     }
+    if !released {
+        return;
+    }
+    let (Some(from), Some(to)) = (swipe_from.take(), pos) else {
+        return;
+    };
+    let (dx, dy) = ((to.x - from.x).abs(), (to.y - from.y).abs());
+    if dx < 56.0 || dx <= dy * 1.5 {
+        return;
+    }
+    if app.dialog.is_some() || app.selection.is_some() || app.image_preview.is_some() {
+        return;
+    }
+    let Some(chat) = app.open_chat.clone() else {
+        return;
+    };
+    if let Some(id) = message_at(app, &chat, from.y, ctx) {
+        app.actions.push(zapfast::model::Action::Reply(id));
+    }
+}
 
-    /// The message whose row holds `y`, from the rect each bubble recorded
-    /// in the last frame.
-    fn message_at(&self, chat: &str, y: f32, ctx: &egui::Context) -> Option<String> {
-        let conversation = self.app.conversations.get(chat)?;
-        ctx.data(|data| {
-            conversation
-                .messages
-                .iter()
-                .find(|message| {
-                    data.get_temp::<egui::Rect>(
-                        zapfast::ui::conversation::bubble_id(chat, &message.id).with("rect"),
-                    )
-                    .is_some_and(|rect| rect.y_range().contains(y))
-                })
-                .map(|message| message.id.clone())
-        })
-    }
+/// The message whose row holds `y`, from the rect each bubble recorded
+/// in the last frame.
+#[cfg(target_os = "android")]
+fn message_at(
+    app: &zapfast::app::App,
+    chat: &str,
+    y: f32,
+    ctx: &egui::Context,
+) -> Option<String> {
+    let conversation = app.conversations.get(chat)?;
+    ctx.data(|data| {
+        conversation
+            .messages
+            .iter()
+            .find(|message| {
+                data.get_temp::<egui::Rect>(
+                    zapfast::ui::conversation::bubble_id(chat, &message.id).with("rect"),
+                )
+                .is_some_and(|rect| rect.y_range().contains(y))
+            })
+            .map(|message| message.id.clone())
+    })
 }
 
 /// Says how the keyboard may cover or resize the window.
@@ -350,6 +360,7 @@ fn android_main(handle: winit::platform::android::activity::AndroidApp) {
         options,
         Box::new(move |cc| {
             app.attach(&cc.egui_ctx);
+            let app = std::sync::Arc::new(std::sync::Mutex::new(app));
             Ok(Box::new(Window {
                 app,
                 display: handle,
