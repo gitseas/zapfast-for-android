@@ -7,6 +7,10 @@
 
 use eframe::egui;
 
+// The ticker only exists on Android; tests exercise its scheduling on the host.
+#[cfg(any(target_os = "android", test))]
+mod background;
+
 /// The long-lived app, drawn by eframe for as long as the activity lives.
 #[cfg(target_os = "android")]
 struct Window {
