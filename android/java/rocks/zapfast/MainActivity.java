@@ -62,7 +62,7 @@ public class MainActivity extends NativeActivity {
     private static Uri captureTarget;
 
     /** Whether an in-app picker, the camera or a permission prompt is in front. */
-    private static boolean busy;
+    private static volatile boolean busy;
 
     /** Called once the chosen files are copied, on a worker thread. */
     public static native void onPicked(String[] paths);
@@ -157,10 +157,14 @@ public class MainActivity extends NativeActivity {
             super.onDestroy();
             return;
         }
-        destroyed();
         super.onDestroy();
         LinkService.stop(this);
-        android.os.Process.killProcess(android.os.Process.myPid());
+        // Saving waits on the backends, so it must not run on the thread
+        // Android watches for ANRs. The process ends once it is done.
+        new Thread(() -> {
+            destroyed();
+            android.os.Process.killProcess(android.os.Process.myPid());
+        }, "zapfast-destroy").start();
     }
 
     @Override

@@ -104,6 +104,16 @@ pub fn next_wait(repaint: Duration) -> Duration {
 #[cfg(target_os = "android")]
 use fastframe_shell::Resident;
 
+/// Whether a link state wants the background work. A fresh placeholder is
+/// `Starting` until the roster loads, and a reconnect is `Disconnected`, so
+/// both count; an account waiting for pairing or logged out does not.
+pub fn wanted_status(link: &zapfast::backend::LinkStatus) -> bool {
+    !matches!(
+        link,
+        zapfast::backend::LinkStatus::Unlinked { .. } | zapfast::backend::LinkStatus::LoggedOut
+    )
+}
+
 #[cfg(target_os = "android")]
 static CORE: std::sync::OnceLock<Arc<Core>> = std::sync::OnceLock::new();
 #[cfg(target_os = "android")]
@@ -122,13 +132,14 @@ fn lock_app(app: &Mutex<zapfast::app::App>) -> std::sync::MutexGuard<'_, zapfast
 }
 
 /// At least one account wants notifications, so the background work is worth
-/// anything. Deliberately not "is linked now": a reconnect must not tear the
-/// service down.
+/// anything. Deliberately not "is connected now": a reconnect must not tear
+/// the service down. An account that was never linked, or that was unlinked,
+/// does not want it.
 #[cfg(target_os = "android")]
 pub fn wanted(app: &zapfast::app::App) -> bool {
-    app.accounts
-        .iter()
-        .any(|account| account.settings.notifications)
+    app.accounts.iter().any(|account| {
+        account.settings.notifications && account.is_linked() && wanted_status(&account.link)
+    })
 }
 
 #[cfg(target_os = "android")]
@@ -350,5 +361,25 @@ mod tests {
         assert_eq!(next_wait(Duration::ZERO), fastframe_shell::HEADLESS_TICK);
         assert_eq!(next_wait(Duration::from_secs(5)), Duration::from_secs(5));
         assert_eq!(next_wait(Duration::MAX), fastframe_shell::HEADLESS_SLEEP);
+    }
+
+    #[test]
+    fn the_background_link_follows_the_account_state() {
+        use zapfast::backend::LinkStatus;
+        // A fresh install is `Starting` until the roster loads, and a
+        // reconnect is `Disconnected`: both keep the background alive.
+        assert!(wanted_status(&LinkStatus::Starting));
+        assert!(wanted_status(&LinkStatus::Connecting));
+        assert!(wanted_status(&LinkStatus::Connected));
+        assert!(wanted_status(&LinkStatus::Disconnected {
+            reason: "network".into()
+        }));
+        // Waiting for a QR scan and a logged-out account do not.
+        assert!(!wanted_status(&LinkStatus::Unlinked {
+            qr: None,
+            pair_code: None,
+            pairing_phone: None,
+        }));
+        assert!(!wanted_status(&LinkStatus::LoggedOut));
     }
 }

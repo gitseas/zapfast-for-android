@@ -65,7 +65,8 @@ mod activity {
     /// start the background service. Attaches on its own: the pickers run on
     /// worker threads.
     fn set_busy(vm: usize, busy: bool) {
-        let Ok(vm) = (unsafe { jni::JavaVM::from_raw((vm as *mut jni::sys::JavaVM).cast()) }) else {
+        let Ok(vm) = (unsafe { jni::JavaVM::from_raw((vm as *mut jni::sys::JavaVM).cast()) })
+        else {
             return;
         };
         let Ok(mut env) = vm.attach_current_thread() else {
