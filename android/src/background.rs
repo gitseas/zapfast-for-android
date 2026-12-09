@@ -101,6 +101,188 @@ pub fn next_wait(repaint: Duration) -> Duration {
         .min(fastframe_shell::HEADLESS_SLEEP)
 }
 
+#[cfg(target_os = "android")]
+use fastframe_shell::Resident;
+
+#[cfg(target_os = "android")]
+static CORE: std::sync::OnceLock<Arc<Core>> = std::sync::OnceLock::new();
+#[cfg(target_os = "android")]
+static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_os = "android")]
+struct Core {
+    app: Arc<Mutex<zapfast::app::App>>,
+    waker: zapfast::backend::Waker,
+    lifecycle: Arc<Lifecycle>,
+}
+
+#[cfg(target_os = "android")]
+fn lock_app(app: &Mutex<zapfast::app::App>) -> std::sync::MutexGuard<'_, zapfast::app::App> {
+    app.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// At least one account wants notifications, so the background work is worth
+/// anything. Deliberately not "is linked now": a reconnect must not tear the
+/// service down.
+#[cfg(target_os = "android")]
+pub fn wanted(app: &zapfast::app::App) -> bool {
+    app.accounts
+        .iter()
+        .any(|account| account.settings.notifications)
+}
+
+#[cfg(target_os = "android")]
+pub fn set_wanted(wanted: bool) {
+    WANTED.store(wanted, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(target_os = "android")]
+pub fn paused() -> bool {
+    CORE.get().is_some_and(|core| core.lifecycle.paused())
+}
+
+#[cfg(target_os = "android")]
+pub fn install(app: Arc<Mutex<zapfast::app::App>>, waker: zapfast::backend::Waker) {
+    let lifecycle = Lifecycle::new();
+    let core = Arc::new(Core {
+        app,
+        waker,
+        lifecycle,
+    });
+    if CORE.set(Arc::clone(&core)).is_err() {
+        return;
+    }
+    std::thread::Builder::new()
+        .name("zapfast-background".into())
+        .spawn(move || run(core))
+        .ok();
+}
+
+/// The foreground transition, at the top of the first frame after a resume.
+#[cfg(target_os = "android")]
+pub fn resumed(app: &mut zapfast::app::App, ctx: &egui::Context) {
+    if !app.window_hidden || paused() {
+        return;
+    }
+    app.window_hidden = false;
+    for account in &app.accounts {
+        account.backend.send(zapfast::backend::Command::Resumed);
+    }
+    if let Some(core) = CORE.get() {
+        core.waker.attach(ctx);
+    }
+}
+
+#[cfg(target_os = "android")]
+fn run(core: Arc<Core>) {
+    let headless = egui::Context::default();
+    {
+        let lifecycle = Arc::clone(&core.lifecycle);
+        headless.set_request_repaint_callback(move |_| lifecycle.wake());
+    }
+    loop {
+        if !core.lifecycle.wait_for_pause() {
+            return;
+        }
+        {
+            let mut app = lock_app(&core.app);
+            app.window_gone();
+        }
+        core.waker.attach(&headless);
+        let mut service_running = true;
+        while core.lifecycle.paused() {
+            let (wanted_now, repaint) = {
+                let mut app = lock_app(&core.app);
+                // Re-checked under the lock, so a resume or destroy that raced
+                // the wait cannot be followed by one more tick.
+                if !core.lifecycle.paused() || core.lifecycle.stopped() {
+                    break;
+                }
+                let wanted_now = wanted(&app);
+                let repaint = if wanted_now {
+                    headless_pass(&headless, |ctx| app.headless_frame(ctx)).1
+                } else {
+                    Duration::ZERO
+                };
+                (wanted_now, repaint)
+            };
+            if !wanted_now && service_running {
+                zapfast::android::stop_link_service();
+                service_running = false;
+            }
+            // With nothing wanted there is no tick to run, so sleep the long
+            // cap instead of the pass's immediate repaint request.
+            let delay = if wanted_now {
+                next_wait(repaint)
+            } else {
+                fastframe_shell::HEADLESS_SLEEP
+            };
+            if !core.lifecycle.wait(delay) {
+                break;
+            }
+        }
+        if core.lifecycle.stopped() {
+            return;
+        }
+    }
+}
+
+/// One tick as an egui pass with no window, as fastframe-shell does: egui
+/// lets go of what a pass collected only when it ends.
+#[cfg(target_os = "android")]
+fn headless_pass<T>(ctx: &egui::Context, tick: impl FnOnce(&egui::Context) -> T) -> (T, Duration) {
+    ctx.begin_pass(egui::RawInput::default());
+    let answer = tick(ctx);
+    let mut output = ctx.end_pass();
+    output.textures_delta.clear();
+    let repaint = output
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map_or(Duration::MAX, |viewport| viewport.repaint_delay);
+    (answer, repaint)
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rocks_zapfast_MainActivity_background(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+) -> jni::sys::jboolean {
+    let Some(core) = CORE.get() else {
+        return 0;
+    };
+    if !WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+        return 0;
+    }
+    core.lifecycle.pause();
+    1
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rocks_zapfast_MainActivity_foreground(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+) {
+    if let Some(core) = CORE.get() {
+        core.lifecycle.resume();
+    }
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rocks_zapfast_MainActivity_destroyed(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+) {
+    let Some(core) = CORE.get() else {
+        return;
+    };
+    core.lifecycle.stop();
+    let mut app = lock_app(&core.app);
+    app.shutdown();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

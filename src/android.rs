@@ -129,6 +129,27 @@ mod activity {
         wait().into_iter().next()
     }
 
+    /// Stops the foreground service Android runs for background delivery.
+    pub fn stop_link_service() {
+        let result = (|| -> Result<(), String> {
+            use jni::objects::JObject;
+            let (vm, activity) = APP.get().copied().ok_or("the activity is not running")?;
+            let vm = unsafe { jni::JavaVM::from_raw((vm as *mut jni::sys::JavaVM).cast()) }
+                .map_err(|error| error.to_string())?;
+            let mut env = vm
+                .attach_current_thread()
+                .map_err(|error| error.to_string())?;
+            // SAFETY: the pointer came from the live activity given to the entry.
+            let activity = unsafe { JObject::from_raw(activity as jni::sys::jobject) };
+            env.call_method(&activity, "stopLinkService", "()V", &[])
+                .map_err(|error| error.to_string())?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            log::debug!("could not stop the background service: {error}");
+        }
+    }
+
     /// Opens a downloaded file in the app that handles its type.
     pub fn open_file(path: &std::path::Path) -> Result<(), String> {
         use jni::objects::{JObject, JValue};
@@ -477,6 +498,6 @@ mod activity {
 #[cfg(target_os = "android")]
 pub use activity::{
     cancel_notification, clipboard_text, copy_text, open_file, pick_documents, pick_media,
-    register_notification, release_notification, set_app, show_notification,
+    register_notification, release_notification, set_app, show_notification, stop_link_service,
     take_notification_opens, take_photo,
 };

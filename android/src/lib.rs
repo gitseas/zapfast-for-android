@@ -165,6 +165,8 @@ impl eframe::App for Window {
         let height = ctx.content_rect().height();
         let shrinking = self.last_height.is_some_and(|last| height + 1.0 < last);
         let mut app = self.app.lock().unwrap_or_else(|p| p.into_inner());
+        background::set_wanted(background::wanted(&app));
+        background::resumed(&mut app, ctx);
         if shrinking && !self.shrinking && app.at_bottom {
             app.scroll_to_bottom = true;
         }
@@ -338,6 +340,7 @@ fn android_main(handle: winit::platform::android::activity::AndroidApp) {
     // that android-activity has just set up.
     let settings = zapfast::settings::Settings::load(&dirs.settings_file());
     let waker = zapfast::backend::Waker::default();
+    let background_waker = waker.clone();
     let mut app = match zapfast::app::App::new(
         &waker,
         dirs,
@@ -361,6 +364,7 @@ fn android_main(handle: winit::platform::android::activity::AndroidApp) {
         Box::new(move |cc| {
             app.attach(&cc.egui_ctx);
             let app = std::sync::Arc::new(std::sync::Mutex::new(app));
+            background::install(std::sync::Arc::clone(&app), background_waker);
             Ok(Box::new(Window {
                 app,
                 display: handle,
