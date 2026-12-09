@@ -9353,7 +9353,7 @@ dependencies = [
 
 [[package]]
 name = "zapfast"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "aes 0.9.3",
  "android-native-keyring-store",
@@ -9462,7 +9462,7 @@ dependencies = [
 
 [[package]]
 name = "zapfast-android"
-version = "0.22.0"
+version = "0.22.1"
 dependencies = [
  "android_logger",
  "eframe",
