@@ -1137,8 +1137,12 @@ Windows, notifications show the chat picture. On Linux, Windows, macOS, and Andr
 click on a notification opens the chat at the message it announced. This holds for the 32 most recent tracked notifications;
 older notifications remain in system history without a message click listener.
 On Android 13 and newer, allow the system notification permission when asked.
-New notifications require ZapFast's process to be running, although Android may
-stop it under the device's battery policy.
+While ZapFast is in the background it keeps the link open and shows a silent
+ongoing notification; message notifications arrive as they do with the window
+open. Swiping ZapFast out of the recent apps ends it and stops them. Android
+may still defer delivery while the device has been idle with the screen off, in
+which case a notification arrives when the phone next wakes or reaches a
+maintenance window.
 On Linux, when the click brings the window back from the tray, or reopens it
 on Wayland to bring it forward, the window uses the activation token the
 desktop sent with the click, so GNOME's busy cursor stops as soon as it
