@@ -71,8 +71,8 @@ actually drawing.
 `android_main` builds `App` as it does today, then wraps it:
 `let app = Arc::new(Mutex::new(app))`. `Window` holds the `Arc`, and a new
 `android/src/background.rs` keeps a process-wide `Core`: the same `Arc`, the
-window's `egui::Context`, the `Waker` the entry already creates, and the
-lifecycle flags.
+`Waker` the entry already creates, and the lifecycle flags. One background
+thread serves the whole process life, parked until the Activity pauses.
 
 Every `self.app` use in the port's `Window` takes the lock: `logic`, `ui`,
 `clear_color`, `swipe_reply`, `on_exit`. A frame holds it for its length; the
@@ -133,9 +133,9 @@ runs on threads that already own the app.
 
 - **Pause** (`onPause`, before `super.onPause()`): if delivery is wanted, Java
   starts `LinkService`, calls the native `background()`, and returns. That
-  native sets the flag, spawns the ticker if there is none, and returns
-  whether the service is wanted. The ticker's first act, under the lock, is
-  the transition: `app.window_gone()`, `waker.attach(&headless)`, then ticks.
+  native marks the app paused and wakes the parked ticker, and answers whether
+  the service is wanted. The ticker's first act, under the lock, is the
+  transition: `app.window_gone()`, `waker.attach(&headless)`, then ticks.
 - **Resume** (`onResume`, before `super.onResume()`): Java calls the native
   `foreground()`, which clears the flag and signals, then stops the service.
   The ticker exits after its current tick, and the next `Window::logic` does
@@ -143,8 +143,9 @@ runs on threads that already own the app.
   `waker.attach(&window_ctx)`, and `Command::Resumed` to every account (the
   desktop sends it when the machine wakes). The transition is idempotent, and
   the ticker re-checks the flag under the lock so no tick runs after resume.
-- **Destroy**: the native `destroyed()` clears the flag, lets the ticker call
-  `App::shutdown`, then ends the process as described above.
+- **Destroy**: the native `destroyed()` stops the ticker, then saves and shuts
+  the app down (`App::shutdown`) before Java ends the process, as described
+  above.
 
 `window_gone()` is deliberate, not incidental: going Home flushes the open
 draft and closes the locked-chats folder, exactly as closing a desktop window
