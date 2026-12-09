@@ -8465,6 +8465,15 @@ impl Worker {
                 let locale = self.locale;
 
                 tokio::task::spawn_blocking(move || {
+                    #[cfg(target_os = "android")]
+                    let paths = if documents {
+                        crate::dialog::FileDialog::new()
+                            .set_title(crate::i18n::gettext(locale, "Send to WhatsApp"))
+                            .pick_files()
+                    } else {
+                        crate::android::pick_media()
+                    };
+                    #[cfg(not(target_os = "android"))]
                     let paths = crate::dialog::FileDialog::new()
                         .set_title(crate::i18n::gettext(locale, "Send to WhatsApp"))
                         .pick_files();

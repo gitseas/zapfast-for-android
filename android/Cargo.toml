@@ -34,6 +34,8 @@ has_code = true
 
 [package.metadata.android.application.activity]
 name = "rocks.zapfast.MainActivity"
+# A notification click returns to the running activity through onNewIntent.
+launch_mode = "singleTop"
 
 [package.metadata.android.sdk]
 min_sdk_version = 26
@@ -47,3 +49,6 @@ name = "android.permission.ACCESS_NETWORK_STATE"
 
 [[package.metadata.android.uses_permission]]
 name = "android.permission.RECORD_AUDIO"
+
+[[package.metadata.android.uses_permission]]
+name = "android.permission.POST_NOTIFICATIONS"

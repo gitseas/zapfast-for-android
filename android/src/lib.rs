@@ -165,6 +165,9 @@ impl eframe::App for Window {
         self.shrinking = shrinking;
         self.last_height = Some(height);
         self.swipe_reply(ctx);
+        for target in zapfast::android::take_notification_opens() {
+            self.app.queue_notification_open(target);
+        }
         self.app.background_frame(ctx);
         self.app.window_logic(ctx);
     }

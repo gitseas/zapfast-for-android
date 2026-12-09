@@ -72,7 +72,7 @@ device.
 | **Your history** | Keep your chats in an encrypted archive on this device, fetch older messages from your phone as you scroll, and export locally saved chat history as text or a ZIP with downloaded attachments. |
 | **Several numbers** | Link more than one WhatsApp number and switch between them in one window. |
 | **Desktop controls** | Use keyboard shortcuts, select and copy text across messages, and stay linked in the tray with notifications. |
-| **Android controls** | Swipe to reply, hold to select, scroll both ways, and send photos, files, and voice messages from the system picker. |
+| **Android controls** | Use the top-left Back button, swipe to reply, pick gallery photos and videos with Android's Photo Picker, and receive native message notifications. |
 | **Themes** | Choose light, dark, system appearance, or custom colours. On Omarchy, follow your desktop theme. |
 | **Privacy** | Hide locked chats behind a code, or the whole window behind an app lock. Nothing goes to a server of ours. |
 

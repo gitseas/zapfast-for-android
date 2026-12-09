@@ -447,6 +447,9 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
             let room = super::caption_room(ui.ctx(), ui.max_rect(), HEADER_MIN_CONTENT);
             ui.add_space(room.top);
             let narrow = super::narrow(ui.ctx());
+            // Android leads with Back, as its other apps do. Desktop keeps it
+            // with the controls on the right, so the existing layout is unchanged.
+            let leading_back = narrow && cfg!(target_os = "android");
             let row = ui.horizontal(|ui| {
                 // Give both rows a fixed height so their contents align.
                 ui.set_min_height(HEADER_ROW);
@@ -479,12 +482,18 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                 let community = app.community_of_chat(chat).cloned();
                 let community_button = if community.is_some() { 1.0 } else { 0.0 };
                 let extra = room.right + caption_gap(room.right);
-                let buttons = if narrow { 3.0 } else { 2.0 } + call_buttons + community_button;
+                let buttons = (if narrow && !leading_back { 3.0 } else { 2.0 })
+                    + call_buttons
+                    + community_button;
                 // In a narrow pane, or on vibrant glass, which takes more room,
                 // Search and the call buttons go into More rather than push
                 // the name under them.
-                let folded = !header_fits(ui.available_width(), buttons, extra, palette.vibrant())
-                    && !call_here;
+                let folded = !header_fits(
+                    ui.available_width() - if leading_back { 44.0 } else { 0.0 },
+                    buttons,
+                    extra,
+                    palette.vibrant(),
+                ) && !call_here;
                 let (buttons, call_buttons) = if folded {
                     (buttons - call_buttons - community_button - 1.0, 0.0)
                 } else {
@@ -496,6 +505,34 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                 let name_pill = ui.painter().add(egui::Shape::Noop);
                 let mut text = Rect::NOTHING;
                 let mut avatar = Rect::NOTHING;
+                if leading_back {
+                    let back_glass = ui.painter().add(egui::Shape::Noop);
+                    let back_label = if app.page == crate::model::Page::Calls {
+                        crate::i18n::gettext(app.locale, "Back to the calls").into_owned()
+                    } else {
+                        crate::i18n::gettext(app.locale, "Back to chats").into_owned()
+                    };
+                    let back = theme::icon_button(
+                        ui,
+                        Icon::ArrowLeft,
+                        18.0,
+                        palette.secondary,
+                        palette.text,
+                        &back_label,
+                    )
+                    .tab_stop(Stop::Back);
+                    if palette.vibrant() {
+                        ui.painter()
+                            .set(back_glass, glass_button(&palette, back.rect));
+                    }
+                    ui.ctx()
+                        .data_mut(|data| data.insert_temp(back_button_id(), back.rect));
+                    if back.clicked() {
+                        app.actions.push(Action::CloseChat);
+                    }
+                    // The avatar and title move aside instead of covering Back.
+                    ui.add_space(8.0);
+                }
                 // Treat the avatar, name, and subtitle as one info button.
                 let block = ui
                     .scope(|ui| {
@@ -927,9 +964,9 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                 });
                         }
                     }
-                    // A narrow window shows the list or the chat, not both;
-                    // this is the way back to the list.
-                    if narrow {
+                    // A narrow desktop window keeps Back beside the other
+                    // controls. Android already drew it on the leading side.
+                    if narrow && !leading_back {
                         if palette.vibrant() {
                             ui.add_space(BUTTON_GAP);
                         }
@@ -2392,8 +2429,17 @@ fn composer_tools_menu(app: &mut App, chat: &Chat, plus: &egui::Response) {
             .width(190.0)
             .frame(widgets::menu_frame(&app.palette))
             .show(|ui| {
-                let send_files = crate::i18n::gettext(app.locale, "Send files");
-                if widgets::menu_item(ui, &app.palette, Some(Icon::Paperclip), &send_files) {
+                let send_files = if cfg!(target_os = "android") {
+                    crate::i18n::gettext(app.locale, "Photos and videos")
+                } else {
+                    crate::i18n::gettext(app.locale, "Send files")
+                };
+                let send_icon = if cfg!(target_os = "android") {
+                    Icon::Image
+                } else {
+                    Icon::Paperclip
+                };
+                if widgets::menu_item(ui, &app.palette, Some(send_icon), &send_files) {
                     app.actions.push(Action::Attach { documents: false });
                 }
                 // The camera opens over the window, its photo staged here.

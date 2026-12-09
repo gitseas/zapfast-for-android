@@ -277,7 +277,9 @@ The sticker is a 512 × 512 WebP under WhatsApp's 100 KB limit.
 ## Attachments
 
 Paste a picture or copied files, drop files on the window, or select them with
-the paperclip.
+the paperclip. On Android, choose **Photos and videos** in the composer's **+**
+menu to pick gallery images and clips with Android's Photo Picker. **Send as
+document** still opens the file picker and preserves the original bytes.
 On Wayland, attachment paste uses the window's native clipboard, including
 inside Flatpak without an X11 connection.
 A pasted or dropped attachment is ready at once, so the send key sends it even
@@ -829,7 +831,9 @@ without leaving the composer (Command instead of Ctrl on macOS), and
 `Ctrl+1` through `Ctrl+9` to open the chat at that position in the list. Within an open
 chat, `PgUp`/`PgDn` scroll by about a page, and `Home`/`End` (or `Ctrl+End`)
 jump to the top or the newest message when the input is empty. With text in
-the input, they move the text cursor as in any editor.
+the input, they move the text cursor as in any editor. On Android, the arrow
+at the top left of an open chat returns to the chat list; the avatar and title
+sit beside it.
 
 With a mouse that has them, the **Back** and **Forward** side buttons step
 through the places you have visited, as in a browser: between chats, and
@@ -1129,9 +1133,12 @@ Dock icon shows the number of unread chats in a red badge. The icon and
 badge stay with the app when its window is closed and reopened. A macOS
 source build run through Cargo uses ZapFast's icon too. Starting hidden
 lets you open the first window from the menu-bar menu. On Linux and
-Windows, notifications show the chat picture. On Linux, Windows, and macOS, a
-click on a notification opens the chat at the message it announced. This holds for the 32 most recent tracked notifications on all three platforms;
+Windows, notifications show the chat picture. On Linux, Windows, macOS, and Android, a
+click on a notification opens the chat at the message it announced. This holds for the 32 most recent tracked notifications;
 older notifications remain in system history without a message click listener.
+On Android 13 and newer, allow the system notification permission when asked.
+New notifications require ZapFast's process to be running, although Android may
+stop it under the device's battery policy.
 On Linux, when the click brings the window back from the tray, or reopens it
 on Wayland to bring it forward, the window uses the activation token the
 desktop sent with the click, so GNOME's busy cursor stops as soon as it

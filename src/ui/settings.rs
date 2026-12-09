@@ -552,7 +552,11 @@ fn sections(app: &App) -> Vec<Section> {
 
     let mut notifications = Section::new(translated(locale, "Notifications"));
     notifications.account_toggle(
-        translated(locale, "Desktop notifications"),
+        if cfg!(target_os = "android") {
+            translated(locale, "Notifications")
+        } else {
+            translated(locale, "Desktop notifications")
+        },
         translated(
             locale,
             "For chats you are not looking at. Muted chats stay quiet.",
